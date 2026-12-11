@@ -59,6 +59,9 @@ namespace TaxiDriver
         public event Action OnShift;
 
         float engineW;            // rad/s
+        float wheelbase = 2.6f;
+        float[] abs;              // factor de ABS por rueda (1 = freno completo)
+        const float MaxLateralAccel = 8.0f;   // m/s², agarre de un neumático de calle en asfalto seco
         float shiftTimer;
         float lastIndicatorTime = -99f;
         int lastIndicatorSide;
@@ -78,13 +81,25 @@ namespace TaxiDriver
             body.centerOfMass = s.centerOfMass;
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.Continuous;
-            body.SetDamping(0.02f, 0.4f);
+            body.SetDamping(0.02f, 0.15f);
             if (s.isBike) body.constraints = RigidbodyConstraints.FreezeRotationZ;
+            // Paso de física más fino: con 50 Hz las ruedas vibran y la dirección responde a saltos
+            if (Time.fixedDeltaTime > 0.0101f) Time.fixedDeltaTime = 0.01f;
             foreach (var w in wheels)
             {
                 if (w == null) continue;
                 w.ConfigureVehicleSubsteps(5f, 12, 15);
             }
+            // Batalla (distancia entre ejes) para la dirección y el control de estabilidad
+            float zf = 0f, zr = 0f; int nf = 0, nr = 0;
+            for (int i = 0; i < wheels.Length; i++)
+            {
+                float z = transform.InverseTransformPoint(wheels[i].transform.position).z;
+                if (rearWheel[i]) { zr += z; nr++; } else { zf += z; nf++; }
+            }
+            wheelbase = (nf > 0 && nr > 0) ? Mathf.Max(1.2f, zf / nf - zr / nr) : 2.6f;
+            abs = new float[wheels.Length];
+            for (int i = 0; i < abs.Length; i++) abs[i] = 1f;
             Gear = 0;
             Mode = s.automatic ? AutoMode.P : AutoMode.N;
             EngineOn = false;
@@ -170,6 +185,13 @@ namespace TaxiDriver
 
             // Dirección: menos ángulo a más velocidad
             float maxSteer = Mathf.Lerp(spec.maxSteerLow, spec.maxSteerHigh, Mathf.InverseLerp(3f, 30f, speed));
+            if (!spec.isBike && speed > 1f)
+            {
+                // Con el volante a tope el coche toma la curva más cerrada que permite el agarre,
+                // en lugar de girar las ruedas de golpe y hacer trompo (como la dirección asistida de un coche real).
+                float gripSteer = Mathf.Atan(wheelbase * MaxLateralAccel / (speed * speed)) * Mathf.Rad2Deg;
+                maxSteer = Mathf.Clamp(gripSteer * 1.15f, 3f, spec.maxSteerLow);
+            }
             float targetSteer = inp.steer * maxSteer;
             SteerAngle = Mathf.MoveTowards(SteerAngle, targetSteer, (spec.isBike ? 120f : 160f) * dt);
 
@@ -261,8 +283,19 @@ namespace TaxiDriver
             {
                 var w = wheels[i];
                 if (steerWheel[i]) w.steerAngle = SteerAngle;
-                w.motorTorque = driveWheel[i] && driven > 0 ? wheelTorque / driven : 0f;
-                float bt = brake * spec.maxBrakeTorque * (rearWheel[i] ? 0.45f : 0.75f);
+                bool grounded = w.GetGroundHit(out var hit);
+                float slipF = grounded ? hit.forwardSlip : 0f;
+
+                // Control de tracción suave: si la rueda motriz patina mucho se recorta el par
+                float tq = driveWheel[i] && driven > 0 ? wheelTorque / driven : 0f;
+                if (grounded && Mathf.Abs(slipF) > 0.45f && Mathf.Sign(slipF) == Mathf.Sign(tq))
+                    tq *= Mathf.Clamp01(1f - (Mathf.Abs(slipF) - 0.45f) * 2.5f);
+                w.motorTorque = tq;
+
+                // ABS: suelta el freno de la rueda que se bloquea, para seguir pudiendo girar al frenar
+                float slipB = grounded && brake > 0.05f && speed > 2f ? -slipF * Mathf.Sign(fwd) : 0f;
+                abs[i] = slipB > 0.35f ? Mathf.MoveTowards(abs[i], 0.35f, dt * 12f) : Mathf.MoveTowards(abs[i], 1f, dt * 6f);
+                float bt = brake * spec.maxBrakeTorque * (rearWheel[i] ? 0.45f : 0.75f) * abs[i];
                 if ((inp.handbrake || parked) && rearWheel[i]) bt = Mathf.Max(bt, spec.handbrakeTorque);
                 if (parked) bt = Mathf.Max(bt, spec.handbrakeTorque);
                 w.brakeTorque = bt;
@@ -291,9 +324,34 @@ namespace TaxiDriver
             }
             else
             {
-                AntiRoll(0, 1, 9000f);
-                AntiRoll(2, 3, 7000f);
+                AntiRoll(0, 1, 14000f);
+                AntiRoll(2, 3, 10000f);
+                StabilityControl(fwd, speed, dt);
+                // Un poco de carga aerodinámica para que no flote a velocidad
+                body.AddForce(-transform.up * speed * speed * 1.2f);
             }
+        }
+
+        /// <summary>
+        /// Control de estabilidad (ESP) sencillo: si el coche gira sobre sí mismo más de lo que pide el volante
+        /// (derrape o trompo), aplica un par que lo corrige. Todos los coches modernos lo llevan.
+        /// </summary>
+        void StabilityControl(float fwd, float speed, float dt)
+        {
+            if (speed < 3f || wheels.Length < 4) return;
+            bool anyGround = false;
+            foreach (var w in wheels) if (w.isGrounded) { anyGround = true; break; }
+            if (!anyGround) return;
+            float expected = fwd * Mathf.Tan(SteerAngle * Mathf.Deg2Rad) / wheelbase;   // rad/s (modelo de bicicleta)
+            expected = Mathf.Clamp(expected, -MaxLateralAccel / speed, MaxLateralAccel / speed);
+            float actual = Vector3.Dot(body.angularVelocity, transform.up);
+            float err = actual - expected;
+            if (Mathf.Abs(err) < 0.08f) return;
+            float inertia = body.inertiaTensor.y;
+            body.AddTorque(transform.up * (-err * inertia * 4f), ForceMode.Force);
+            // y reduce el deslizamiento lateral de la carrocería
+            float lateral = Vector3.Dot(body.GetVelocity(), transform.right);
+            body.AddForce(-transform.right * lateral * body.mass * 0.6f);
         }
 
         void AntiRoll(int a, int b, float strength)

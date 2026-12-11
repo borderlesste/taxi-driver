@@ -210,8 +210,10 @@ namespace TaxiDriver
                 wc.wheelDampingRate = 0.4f;
                 wc.forceAppPointDistance = 0.1f;
                 var sp = wc.suspensionSpring; sp.spring = spec.spring; sp.damper = spec.damper; sp.targetPosition = 0.45f; wc.suspensionSpring = sp;
-                var ff = wc.forwardFriction; ff.extremumSlip = 0.35f; ff.extremumValue = 1.1f; ff.asymptoteSlip = 0.8f; ff.asymptoteValue = 0.7f; ff.stiffness = 1.6f; wc.forwardFriction = ff;
-                var sf = wc.sidewaysFriction; sf.extremumSlip = 0.22f; sf.extremumValue = 1.0f; sf.asymptoteSlip = 0.5f; sf.asymptoteValue = 0.75f; sf.stiffness = spec.isBike ? 2.6f : 1.9f; wc.sidewaysFriction = sf;
+                // Curvas de agarre de un neumático de calle (~1 g). Antes el lateral daba ~1.9 g: el coche
+                // giraba de forma brusca y, al superar el límite, perdía el agarre de golpe.
+                var ff = wc.forwardFriction; ff.extremumSlip = 0.4f; ff.extremumValue = 1.0f; ff.asymptoteSlip = 0.8f; ff.asymptoteValue = 0.75f; ff.stiffness = spec.isBike ? 1.6f : 1.25f; wc.forwardFriction = ff;
+                var sf = wc.sidewaysFriction; sf.extremumSlip = 0.25f; sf.extremumValue = 1.0f; sf.asymptoteSlip = 0.6f; sf.asymptoteValue = 0.8f; sf.stiffness = spec.isBike ? 2.6f : 1.1f; wc.sidewaysFriction = sf;
                 vc.wheels[i] = wc;
                 vc.steerWheel[i] = front;
                 vc.driveWheel[i] = spec.isBike ? !front : front; // auto de tracción delantera, moto trasera

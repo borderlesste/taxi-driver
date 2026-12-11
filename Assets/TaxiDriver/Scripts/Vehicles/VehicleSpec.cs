@@ -47,7 +47,7 @@ namespace TaxiDriver
                     return new VehicleSpec
                     {
                         nameKey = kind == VehicleKind.CarManual ? "vehicle.car_manual" : "vehicle.car_auto",
-                        mass = 1320f, centerOfMass = new Vector3(0, 0.38f, 0.1f),
+                        mass = 1320f, centerOfMass = new Vector3(0, 0.32f, 0.15f),
                         idleRpm = 850, redlineRpm = 6200, maxRpm = 6800,
                         torqueCurve = new AnimationCurve(new Keyframe(0, 60), new Keyframe(1000, 130), new Keyframe(2500, 185), new Keyframe(4200, 200), new Keyframe(6000, 165), new Keyframe(6800, 120)),
                         engineInertia = 0.18f, engineFriction = 12f,

@@ -87,21 +87,30 @@ namespace TaxiDriver
             b = BoundsOf(model.transform);
             holder.position += new Vector3(root.position.x - b.center.x, root.position.y - b.min.y, root.position.z - b.center.z);
 
-            // Pintura, cristales y luces
+            // Pintura, cristales y luces.
+            // Todos los materiales del glTF se sustituyen por materiales URP propios: los shaders de glTFast
+            // (clearcoat, transmisión, iridiscencia) no siempre entran en el APK y en Android la carrocería
+            // se dibujaba invisible (solo se veía la sombra y los pilotos).
+            Material brakeMat = null, headMat = null;
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
             {
-                var mats = r.materials;
+                var mats = r.sharedMaterials;
                 for (int k = 0; k < mats.Length; k++)
                 {
-                    string n = mats[k].name;
-                    if (n.StartsWith("Paint 1")) MaterialFactory.Tint(mats[k], paint);
-                    else if (n.StartsWith("Brakelight") || n.StartsWith("Taillight") || n.StartsWith("Tail Light"))
+                    string n = mats[k] != null ? mats[k].name : "";
+                    if (n.StartsWith("Brakelight") || n.StartsWith("Taillight") || n.StartsWith("Tail Light"))
                     {
-                        mats[k] = MaterialFactory.Emissive(new Color(0.35f, 0.02f, 0.02f), new Color(0.6f, 0.02f, 0.02f));
-                        lights.brake.Add(mats[k]);
+                        if (brakeMat == null) { brakeMat = MaterialFactory.Emissive(new Color(0.35f, 0.02f, 0.02f), new Color(0.6f, 0.02f, 0.02f)); lights.brake.Add(brakeMat); }
+                        mats[k] = brakeMat;
                     }
+                    else if (n.StartsWith("Headlight"))
+                    {
+                        if (headMat == null) { headMat = MaterialFactory.Emissive(new Color(0.8f, 0.8f, 0.78f), new Color(0.4f, 0.4f, 0.38f)); lights.head.Add(headMat); }
+                        mats[k] = headMat;
+                    }
+                    else mats[k] = CarMaterial(n, mats[k], paint);
                 }
-                r.materials = mats;
+                r.sharedMaterials = mats;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             }
 
@@ -123,6 +132,31 @@ namespace TaxiDriver
 
             SetupWheels(root, vc, spec, wheelCenters, radius, wheelNodes);
             return true;
+        }
+
+        /// <summary>Material URP equivalente a uno del modelo glTF, elegido por su nombre.</summary>
+        static Material CarMaterial(string n, Material src, Color paint)
+        {
+            if (n.StartsWith("Paint 1")) return MaterialFactory.Lit(paint, 0.82f, 0.35f);
+            if (n.StartsWith("Paint 2") || n.StartsWith("Panel")) return MaterialFactory.Lit(new Color(0.08f, 0.08f, 0.09f), 0.6f, 0.3f);
+            if (n.StartsWith("Glass")) return MaterialFactory.Lit(new Color(0.05f, 0.07f, 0.09f), 0.95f, 0.2f);
+            if (n.StartsWith("Mirror")) return MaterialFactory.Lit(new Color(0.7f, 0.72f, 0.75f), 0.95f, 0.9f);
+            if (n.StartsWith("Signallight")) return MaterialFactory.Lit(new Color(0.55f, 0.33f, 0.05f), 0.8f);
+            if (n.StartsWith("Tire")) return MaterialFactory.Lit(new Color(0.05f, 0.05f, 0.05f), 0.15f);
+            if (n.StartsWith("Rim") || n.StartsWith("Disc") || n.StartsWith("Hardware")) return MaterialFactory.Lit(new Color(0.62f, 0.64f, 0.67f), 0.75f, 0.9f);
+            if (n.StartsWith("Brake")) return MaterialFactory.Lit(new Color(0.65f, 0.05f, 0.04f), 0.5f);
+            if (n.StartsWith("Interior 3")) return MaterialFactory.Lit(new Color(0.45f, 0.06f, 0.05f), 0.35f);
+            // Resto (interior, mecánica, salpicadero): color base del glTF, aclarado para que no quede negro puro
+            Color c = new Color(0.12f, 0.12f, 0.13f);
+            if (src != null)
+            {
+                if (src.HasProperty("baseColorFactor")) c = src.GetColor("baseColorFactor");
+                else if (src.HasProperty("_BaseColor")) c = src.GetColor("_BaseColor");
+                c = c.gamma;   // glTF guarda el color en espacio lineal
+                c = Color.Lerp(c, new Color(0.12f, 0.12f, 0.13f), c.maxColorComponent < 0.08f ? 0.6f : 0f);
+                c.a = 1f;
+            }
+            return MaterialFactory.Lit(c, 0.35f);
         }
 
         static void AddBodyCollider(Transform root, Bounds worldBounds, float wheelRadius)

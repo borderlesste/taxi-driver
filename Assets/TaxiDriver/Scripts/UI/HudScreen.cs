@@ -38,6 +38,15 @@ namespace TaxiDriver
             tl.Kids(pts);
             root.Add(tl);
 
+            // --- izquierda, bajo la pausa: bocina, cámara y emergencia (fuera de la franja de los pedales)
+            var aux = HRow(10).Absolute(16, 68);
+            var horn = IconButton("horn", 44, Theme.HudBg, Theme.Text, () => { }, 22);
+            Hold(horn, on => App.Instance.Runner?.Vehicle?.GetComponent<EngineAudio>()?.SetHorn(on));
+            aux.Kids(horn,
+                     IconButton("camera", 44, Theme.HudBg, Theme.Text, () => App.Instance.Camera.NextMode(), 22),
+                     IconButton("hazard", 44, Theme.HudBg, Theme.Bad, () => veh.ToggleHazard()));
+            root.Add(aux);
+
             // --- arriba centro: instrucción
             var tc = new VisualElement().Absolute(0, 12, 0, null);
             tc.style.alignItems = Align.Center; tc.pickingMode = PickingMode.Ignore;
@@ -83,15 +92,18 @@ namespace TaxiDriver
                 root.Add(cal);
             }
 
-            // --- abajo centro: intermitentes, velocímetro, marcha, llave
-            var bc = new VisualElement().Absolute(0, null, 0, 14);
+            // --- abajo, entre el volante y los pedales: intermitentes, velocímetro, marcha, llave
+            // Se ancla al hueco libre (no al centro de la pantalla) para no montarse sobre los pedales.
+            const float leftEdge = 26 + 150 + 8;                     // volante
+            const float rightEdge = PedalsRight + PedalsWidth + 8;   // grupo de pedales
+            var bc = new VisualElement().Absolute(leftEdge, null, rightEdge, 14);
             bc.style.alignItems = Align.Center; bc.pickingMode = PickingMode.Ignore;
-            var cluster = HRow(10);
+            var cluster = HRow(8);
             cluster.style.alignItems = Align.FlexEnd;
-            leftInd = IconButton("arrow_left", 48, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(-1));
-            rightInd = IconButton("arrow_right", 48, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(1));
-            var speedo = Column(2).Pad(8, 16).Radius(16).Bg(new Color(0.055f, 0.067f, 0.086f, 0.9f)).Center();
-            speedo.style.minWidth = 136;
+            leftInd = IconButton("arrow_left", 44, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(-1));
+            rightInd = IconButton("arrow_right", 44, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(1));
+            var speedo = Column(2).Pad(8, 12).Radius(16).Bg(new Color(0.055f, 0.067f, 0.086f, 0.9f)).Center();
+            speedo.style.minWidth = 112;
             var sp = HRow(4); sp.style.alignItems = Align.FlexEnd;
             speedLbl = Text("0", 34, Theme.Text, Weight.Bold);
             sp.Kids(speedLbl, Text(L("hud.kmh"), 12, Theme.TextDim).Margin(0, 0, 6, 0));
@@ -100,8 +112,7 @@ namespace TaxiDriver
             rpmFill = new VisualElement().Pct(0, 100).Radius(2).Bg(Theme.Good);
             rpm.Add(rpmFill);
             speedo.Kids(sp, gearLbl, rpm);
-            var hazard = IconButton("hazard", 40, Theme.HudBg, Theme.Bad, () => veh.ToggleHazard());
-            cluster.Kids(leftInd, speedo, rightInd, hazard);
+            cluster.Kids(leftInd, speedo, rightInd);
             keyBtn = HRow(8).Pad(0, 16).Size(null, 44).Radius(22).Bg(Theme.Accent).Margin(0, 0, 8, 0);
             keyBtn.Kids(Icon("key", 18, Theme.AccentDark), Text(L("hud.start_engine"), 14, Theme.AccentDark, Weight.Bold));
             keyBtn.OnClick(() =>
@@ -113,14 +124,9 @@ namespace TaxiDriver
             bc.Kids(keyBtn, cluster);
             root.Add(bc);
 
-            // --- abajo derecha: bocina, cámara, cambio, pedales
-            var br = HRow(12).Absolute(null, null, 20, 16);
+            // --- abajo derecha: cambio y pedales
+            var br = HRow(PedalGap).Absolute(null, null, PedalsRight, 16);
             br.style.alignItems = Align.FlexEnd;
-            var side = Column(10);
-            var horn = IconButton("horn", 44, Theme.HudBg, Theme.Text, () => { }, 22);
-            Hold(horn, on => App.Instance.Runner?.Vehicle?.GetComponent<EngineAudio>()?.SetHorn(on));
-            side.Kids(horn, IconButton("camera", 44, Theme.HudBg, Theme.Text, () => App.Instance.Camera.NextMode(), 22));
-            br.Kids(side);
 
             if (veh.spec.automatic)
             {
@@ -143,19 +149,23 @@ namespace TaxiDriver
                 var gb = Column(8);
                 gb.Kids(GearBtn("+", 1), GearBtn("−", -1));
                 br.Kids(gb);
-                var clutch = Pedal(L(veh.spec.isBike ? "hud.clutch_lever" : "hud.clutch"), Theme.Info, 58, 96, on => TouchControls.clutch = on, null);
+                var clutch = Pedal(L(veh.spec.isBike ? "hud.clutch_lever" : "hud.clutch"), Theme.Info, ClutchW, 96, on => TouchControls.clutch = on, null);
                 br.Kids(clutch);
             }
-            br.Kids(Pedal(L("hud.brake"), Theme.Bad, 70, 96, on => TouchControls.brake = on, null));
-            br.Kids(Pedal(L("hud.gas"), Theme.Good, 60, 130, on => TouchControls.throttle = on, a => TouchControls.throttleAmount = a));
+            br.Kids(Pedal(L("hud.brake"), Theme.Bad, BrakeW, 96, on => TouchControls.brake = on, null));
+            br.Kids(Pedal(L("hud.gas"), Theme.Good, GasW, 130, on => TouchControls.throttle = on, a => TouchControls.throttleAmount = a));
             root.Add(br);
 
             return root;
         }
 
+        // Medidas del grupo de pedales (manual: cambio + embrague + freno + gas), en unidades de UI.
+        const float PedalsRight = 16, PedalGap = 10, GearW = 52, ClutchW = 76, BrakeW = 68, GasW = 64;
+        const float PedalsWidth = GearW + ClutchW + BrakeW + GasW + PedalGap * 3;
+
         VisualElement GearBtn(string label, int delta)
         {
-            var b = new VisualElement().Size(52, 44).Radius(12).Bg(Theme.HudBg).Center().Border(1, Theme.Border);
+            var b = new VisualElement().Size(GearW, 44).Radius(12).Bg(Theme.HudBg).Center().Border(1, Theme.Border);
             b.Kids(Text(label, 22, Theme.Text, Weight.Bold));
             b.OnClick(() =>
             {
@@ -168,7 +178,10 @@ namespace TaxiDriver
         static VisualElement Pedal(string label, Color c, float w, float h, System.Action<bool> set, System.Action<float> amount)
         {
             var p = new VisualElement().Size(w, h).Radius(14).Border(2, c).Bg(Theme.HudBg).Center();
-            p.Kids(Text(label, 12, c, Weight.Bold));
+            var lbl = Text(label, 11, c, Weight.Bold);
+            lbl.style.whiteSpace = WhiteSpace.NoWrap;   // "EMBRAGUE" en una sola línea
+            lbl.pickingMode = PickingMode.Ignore;
+            p.Kids(lbl);
             void Amount(Vector2 local)
             {
                 if (amount == null) return;

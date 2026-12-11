@@ -1,0 +1,331 @@
+using UnityEngine;
+using UnityEngine.UIElements;
+using static TaxiDriver.UIKit;
+
+namespace TaxiDriver
+{
+    // 8 · Simulación (HUD)
+    public class HudScreen : UIScreen
+    {
+        public override bool Landscape => true;
+        LessonRunner run;
+        VehicleController veh;
+        Label pointsLbl, lessonLbl, speedLbl, gearLbl, instrLbl, distLbl, engineHint;
+        VisualElement instrIcon, wheel, mapImg, mapArrow, limitSign, keyBtn, leftInd, rightInd, rpmFill;
+        VisualElement[] autoChips;
+        float wheelAngle, wheelStartAngle, pointerStartAngle;
+        int wheelPointer = -1;
+        string lastInstr, lastLimit;
+        int lastScore = -1;
+
+        public override VisualElement Build()
+        {
+            run = App.Instance.Runner;
+            veh = run.Vehicle;
+            run.OnPenalty += p => { ui.Toast(L(p.key) + " · −" + p.points, Theme.Bad); Sfx.Alert(); };
+            veh.OnStall += () => ui.Toast(L("hud.stalled"), Theme.Warn, "key", 3.5f);
+
+            var root = new VisualElement().Grow();
+            root.pickingMode = PickingMode.Ignore;
+
+            // --- arriba izquierda: pausa y puntos
+            var tl = HRow(10).Absolute(16, 12);
+            tl.Kids(IconButton("pause", 44, Theme.HudBg, Theme.Text, () => ui.ShowPause()));
+            var pts = Column(0).Pad(6, 12).Radius(12).Bg(Theme.HudBg);
+            lessonLbl = Text(L("hud.lesson", LessonCatalog.NumberFor(run.Lesson, SaveSystem.Vehicle)), 11, Theme.TextDim);
+            pointsLbl = Text("100 pts", 16, Theme.Accent, Weight.Bold);
+            pts.Kids(lessonLbl, pointsLbl);
+            tl.Kids(pts);
+            root.Add(tl);
+
+            // --- arriba centro: instrucción
+            var tc = new VisualElement().Absolute(0, 12, 0, null);
+            tc.style.alignItems = Align.Center; tc.pickingMode = PickingMode.Ignore;
+            var instr = HRow(10).Pad(8, 14).Radius(12).Bg(new Color(0.055f, 0.067f, 0.086f, 0.88f)).Border(1, Theme.Accent);
+            instr.pickingMode = PickingMode.Ignore;
+            instrIcon = Icon("arrow_up", 20, Theme.Accent);
+            var ic = Column(0);
+            instrLbl = Text("", 13, Theme.Text, Weight.Medium);
+            instrLbl.style.maxWidth = 320;
+            distLbl = Text("", 11, Theme.TextDim);
+            ic.Kids(instrLbl, distLbl);
+            instr.Kids(instrIcon, ic);
+            tc.Add(instr);
+            root.Add(tc);
+
+            // --- arriba derecha: minimapa y límite
+            var tr = Column(8).Absolute(null, 12, 16, null);
+            tr.style.alignItems = Align.FlexEnd;
+            var map = new VisualElement().Size(130, 96).Radius(12).Border(1, Theme.Border).Bg(Theme.HudBg);
+            map.style.overflow = Overflow.Hidden;
+            map.pickingMode = PickingMode.Ignore;
+            var tex = MiniMap.Build(run.RoutePoints);
+            mapImg = new VisualElement().Size(MiniMap.W, MiniMap.H).Absolute(0, 0);
+            mapImg.style.backgroundImage = new StyleBackground(tex);
+            mapImg.pickingMode = PickingMode.Ignore;
+            mapArrow = Icon("arrow_up", 18, Theme.Accent).Absolute(56, 39);
+            map.Kids(mapImg);
+            map.Add(mapArrow);
+            limitSign = Image(ProceduralTextures.Sign("limit30"), 46, 46);
+            tr.Kids(map, limitSign);
+            root.Add(tr);
+
+            // --- abajo izquierda: volante o calibrar inclinación
+            if (App.Settings.controlMode == (int)ControlMode.TouchWheel)
+            {
+                wheel = BuildWheel().Absolute(26, null, null, 18);
+                root.Add(wheel);
+            }
+            else
+            {
+                var cal = Button(L("btn.calibrate"), BtnKind.Secondary, () => { App.Instance.Input.CalibrateTilt(); ui.Toast(L("hud.calibrated"), Theme.Good, "check"); }).Absolute(20, null, null, 20);
+                cal.style.height = 44;
+                root.Add(cal);
+            }
+
+            // --- abajo centro: intermitentes, velocímetro, marcha, llave
+            var bc = new VisualElement().Absolute(0, null, 0, 14);
+            bc.style.alignItems = Align.Center; bc.pickingMode = PickingMode.Ignore;
+            var cluster = HRow(10);
+            cluster.style.alignItems = Align.FlexEnd;
+            leftInd = IconButton("arrow_left", 48, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(-1));
+            rightInd = IconButton("arrow_right", 48, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(1));
+            var speedo = Column(2).Pad(8, 16).Radius(16).Bg(new Color(0.055f, 0.067f, 0.086f, 0.9f)).Center();
+            speedo.style.minWidth = 136;
+            var sp = HRow(4); sp.style.alignItems = Align.FlexEnd;
+            speedLbl = Text("0", 34, Theme.Text, Weight.Bold);
+            sp.Kids(speedLbl, Text(L("hud.kmh"), 12, Theme.TextDim).Margin(0, 0, 6, 0));
+            gearLbl = Text("P", 14, Theme.Accent, Weight.Bold);
+            var rpm = new VisualElement().Size(100, 4).Radius(2).Bg(Theme.Surface2);
+            rpmFill = new VisualElement().Pct(0, 100).Radius(2).Bg(Theme.Good);
+            rpm.Add(rpmFill);
+            speedo.Kids(sp, gearLbl, rpm);
+            var hazard = IconButton("hazard", 40, Theme.HudBg, Theme.Bad, () => veh.ToggleHazard());
+            cluster.Kids(leftInd, speedo, rightInd, hazard);
+            keyBtn = HRow(8).Pad(0, 16).Size(null, 44).Radius(22).Bg(Theme.Accent).Margin(0, 0, 8, 0);
+            keyBtn.Kids(Icon("key", 18, Theme.AccentDark), Text(L("hud.start_engine"), 14, Theme.AccentDark, Weight.Bold));
+            keyBtn.OnClick(() =>
+            {
+                if (!veh.TryStartEngine())
+                    ui.Toast(L(veh.spec.automatic ? "hud.need_p" : "hud.need_clutch"), Theme.Warn, "key");
+            });
+            engineHint = Text("", 11, Theme.TextDim);
+            bc.Kids(keyBtn, cluster);
+            root.Add(bc);
+
+            // --- abajo derecha: bocina, cámara, cambio, pedales
+            var br = HRow(12).Absolute(null, null, 20, 16);
+            br.style.alignItems = Align.FlexEnd;
+            var side = Column(10);
+            var horn = IconButton("horn", 44, Theme.HudBg, Theme.Text, () => { }, 22);
+            Hold(horn, on => App.Instance.Runner?.Vehicle?.GetComponent<EngineAudio>()?.SetHorn(on));
+            side.Kids(horn, IconButton("camera", 44, Theme.HudBg, Theme.Text, () => App.Instance.Camera.NextMode(), 22));
+            br.Kids(side);
+
+            if (veh.spec.automatic)
+            {
+                var sel = Column(6).Pad(6).Radius(14).Bg(Theme.HudBg);
+                autoChips = new VisualElement[4];
+                var modes = new[] { AutoMode.P, AutoMode.R, AutoMode.N, AutoMode.D };
+                for (int i = 0; i < 4; i++)
+                {
+                    var m = modes[i];
+                    var chip = new VisualElement().Size(40, 30).Radius(8).Center();
+                    chip.Kids(Text(m.ToString(), 15, Theme.TextDim, Weight.Bold));
+                    chip.OnClick(() => { veh.SetAutoMode(m); if (veh.Mode != m) ui.Toast(L("hud.stop_to_shift"), Theme.Warn, "warning"); });
+                    autoChips[i] = chip;
+                    sel.Kids(chip);
+                }
+                br.Kids(sel);
+            }
+            else
+            {
+                var gb = Column(8);
+                gb.Kids(GearBtn("+", 1), GearBtn("−", -1));
+                br.Kids(gb);
+                var clutch = Pedal(L(veh.spec.isBike ? "hud.clutch_lever" : "hud.clutch"), Theme.Info, 58, 96, on => TouchControls.clutch = on, null);
+                br.Kids(clutch);
+            }
+            br.Kids(Pedal(L("hud.brake"), Theme.Bad, 70, 96, on => TouchControls.brake = on, null));
+            br.Kids(Pedal(L("hud.gas"), Theme.Good, 60, 130, on => TouchControls.throttle = on, a => TouchControls.throttleAmount = a));
+            root.Add(br);
+
+            return root;
+        }
+
+        VisualElement GearBtn(string label, int delta)
+        {
+            var b = new VisualElement().Size(52, 44).Radius(12).Bg(Theme.HudBg).Center().Border(1, Theme.Border);
+            b.Kids(Text(label, 22, Theme.Text, Weight.Bold));
+            b.OnClick(() =>
+            {
+                veh.ShiftManual(delta);
+                if (veh.Grind > 0.4f) ui.Toast(L("hud.grind"), Theme.Warn, "warning");
+            });
+            return b;
+        }
+
+        static VisualElement Pedal(string label, Color c, float w, float h, System.Action<bool> set, System.Action<float> amount)
+        {
+            var p = new VisualElement().Size(w, h).Radius(14).Border(2, c).Bg(Theme.HudBg).Center();
+            p.Kids(Text(label, 12, c, Weight.Bold));
+            void Amount(Vector2 local)
+            {
+                if (amount == null) return;
+                float a = Mathf.Clamp01(1f - local.y / Mathf.Max(1f, p.resolvedStyle.height));
+                amount(Mathf.Lerp(0.35f, 1f, a));
+            }
+            p.RegisterCallback<PointerDownEvent>(e => { p.CapturePointer(e.pointerId); set(true); Amount(e.localPosition); p.Bg(new Color(c.r, c.g, c.b, 0.35f)); });
+            p.RegisterCallback<PointerMoveEvent>(e => { if (p.HasPointerCapture(e.pointerId)) Amount(e.localPosition); });
+            p.RegisterCallback<PointerUpEvent>(e => { p.ReleasePointer(e.pointerId); set(false); p.Bg(Theme.HudBg); });
+            p.RegisterCallback<PointerCaptureOutEvent>(e => { set(false); p.Bg(Theme.HudBg); });
+            return p;
+        }
+
+        static void Hold(VisualElement el, System.Action<bool> set)
+        {
+            el.RegisterCallback<PointerDownEvent>(e => { el.CapturePointer(e.pointerId); set(true); });
+            el.RegisterCallback<PointerUpEvent>(e => { el.ReleasePointer(e.pointerId); set(false); });
+            el.RegisterCallback<PointerCaptureOutEvent>(e => set(false));
+        }
+
+        VisualElement BuildWheel()
+        {
+            var w = new VisualElement().Size(150, 150).Radius(75).Border(14, new Color(0.95f, 0.96f, 0.97f, 0.85f)).Center();
+            var bar = new VisualElement().Size(122, 12).Bg(new Color(0.95f, 0.96f, 0.97f, 0.85f));
+            bar.pickingMode = PickingMode.Ignore;
+            var spoke = new VisualElement().Size(12, 50).Bg(new Color(0.95f, 0.96f, 0.97f, 0.85f)).Absolute(55, 68);
+            spoke.pickingMode = PickingMode.Ignore;
+            var hub = new VisualElement().Size(34, 34).Radius(17).Bg(Theme.Accent).Absolute(44, 44);
+            hub.pickingMode = PickingMode.Ignore;
+            var mark = new VisualElement().Size(8, 14).Radius(3).Bg(Theme.Accent).Absolute(57, -14);
+            mark.pickingMode = PickingMode.Ignore;
+            w.Add(bar); w.Add(spoke); w.Add(hub); w.Add(mark);
+            w.RegisterCallback<PointerDownEvent>(e =>
+            {
+                w.CapturePointer(e.pointerId);
+                wheelPointer = e.pointerId;
+                pointerStartAngle = AngleOf(w, e.position);
+                wheelStartAngle = wheelAngle;
+            });
+            w.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (e.pointerId != wheelPointer) return;
+                float a = AngleOf(w, e.position);
+                wheelAngle = Mathf.Clamp(wheelStartAngle + Mathf.DeltaAngle(pointerStartAngle, a), -200f, 200f);
+                pointerStartAngle = a; wheelStartAngle = wheelAngle;
+            });
+            w.RegisterCallback<PointerUpEvent>(e => { if (e.pointerId == wheelPointer) { w.ReleasePointer(e.pointerId); wheelPointer = -1; } });
+            w.RegisterCallback<PointerCaptureOutEvent>(e => wheelPointer = -1);
+            return w;
+        }
+
+        static float AngleOf(VisualElement w, Vector3 pos)
+        {
+            var c = w.worldBound.center;
+            // ángulo en sentido horario desde arriba (y de la UI crece hacia abajo)
+            return Mathf.Atan2(pos.x - c.x, -(pos.y - c.y)) * Mathf.Rad2Deg;
+        }
+
+        public override void Tick()
+        {
+            if (run == null || veh == null) return;
+            // volante: vuelve al centro al soltarlo
+            if (wheel != null)
+            {
+                if (wheelPointer < 0) wheelAngle = Mathf.MoveTowards(wheelAngle, 0f, 420f * Time.unscaledDeltaTime);
+                wheel.style.rotate = new Rotate(new Angle(wheelAngle, AngleUnit.Degree));
+                TouchControls.wheel = Mathf.Clamp(wheelAngle / 160f, -1f, 1f);
+            }
+            if (run.Score != lastScore) { lastScore = run.Score; pointsLbl.text = L("hud.points", run.Score); pointsLbl.style.color = run.Score >= LessonCatalog.PassScore ? Theme.Accent : Theme.Bad; }
+            int kmh = Mathf.RoundToInt(veh.SpeedKmh);
+            speedLbl.text = kmh.ToString();
+            speedLbl.style.color = kmh > run.SpeedLimit + 4 ? Theme.Bad : Theme.Text;
+            gearLbl.text = GearText();
+            rpmFill.style.width = Length.Percent(Mathf.Clamp01(veh.Rpm / veh.spec.redlineRpm) * 100f);
+            rpmFill.Bg(veh.Rpm > veh.spec.redlineRpm * 0.9f ? Theme.Bad : veh.Rpm < veh.spec.idleRpm * 0.8f && veh.EngineOn ? Theme.Warn : Theme.Good);
+            keyBtn.Show(!veh.EngineOn);
+            bool blink = veh.IndicatorBlinkOn;
+            Tint(leftInd, (veh.Indicator < 0 || veh.Hazard) ? (blink ? Theme.Good : Theme.Hex("#1F6B52")) : Theme.TextDim);
+            Tint(rightInd, (veh.Indicator > 0 || veh.Hazard) ? (blink ? Theme.Good : Theme.Hex("#1F6B52")) : Theme.TextDim);
+            if (autoChips != null)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    bool on = (int)veh.Mode == i;
+                    autoChips[i].Bg(on ? Theme.Accent : Color.clear);
+                    autoChips[i].Q<Label>().style.color = on ? Theme.AccentDark : Theme.TextDim;
+                }
+            }
+            // instrucción
+            string instr = !veh.EngineOn ? L("hud.engine_off") : L(run.InstructionKey, run.InstructionArg);
+            if (instr != lastInstr)
+            {
+                lastInstr = instr;
+                instrLbl.text = instr;
+                string icon = !veh.EngineOn ? "key" : run.InstructionKey == "instr.left" || run.InstructionKey == "instr.lane_left" ? "arrow_left"
+                    : run.InstructionKey == "instr.right" || run.InstructionKey == "instr.lane_right" ? "arrow_right"
+                    : run.InstructionKey == "instr.round_exit" ? "replay" : run.InstructionKey == "instr.finish" || run.InstructionKey == "instr.stop_box" ? "trophy" : "arrow_up";
+                instrIcon.style.backgroundImage = new StyleBackground(Icons.Get(icon));
+            }
+            distLbl.text = run.DistanceToNext > 1f ? L("hud.dist", Mathf.RoundToInt(run.DistanceToNext)) : "";
+            // límite
+            string lim = "limit" + run.SpeedLimit;
+            if (lim != lastLimit) { lastLimit = lim; limitSign.style.backgroundImage = new StyleBackground(ProceduralTextures.Sign(lim)); }
+            // minimapa centrado en el vehículo
+            var px = MiniMap.ToPixel(veh.transform.position);
+            mapImg.style.left = 65f - px.x;
+            mapImg.style.top = 48f - (MiniMap.H - px.y);
+            float yaw = veh.transform.eulerAngles.y;
+            mapArrow.style.rotate = new Rotate(new Angle(yaw, AngleUnit.Degree));
+        }
+
+        string GearText()
+        {
+            if (veh.spec.automatic) return veh.Mode == AutoMode.D ? "D" + veh.Gear : veh.Mode.ToString();
+            return veh.Gear < 0 ? "R" : veh.Gear == 0 ? "N" : veh.Gear.ToString();
+        }
+
+        static void Tint(VisualElement btn, Color c)
+        {
+            var ic = btn.childCount > 0 ? btn[0] : null;
+            if (ic != null) ic.style.unityBackgroundImageTintColor = c;
+        }
+
+        public override bool OnBack() { ui.ShowPause(); return true; }
+    }
+
+    // 9 · Pausa
+    public class PauseScreen : UIScreen
+    {
+        public override bool Landscape => true;
+        public override bool Overlay => true;
+
+        public override VisualElement Build()
+        {
+            var dim = new VisualElement().Grow().Bg(new Color(0.03f, 0.04f, 0.05f, 0.78f)).Center();
+            var card = Column(10).Pad(20).Radius(20).Bg(Theme.Surface).Border(1, Theme.Border);
+            card.style.width = 360;
+            card.Kids(Title(L("pause.title"), 26));
+            var run = App.Instance.Runner;
+            if (run != null) card.Kids(Text(L(run.Lesson.titleKey) + " · " + L("hud.points", run.Score), 14, Theme.TextDim));
+            card.Kids(Button(L("btn.resume"), BtnKind.Primary, Resume, "play"));
+            var row = HRow(10);
+            row.Kids(Button(L("btn.restart"), BtnKind.Secondary, () => { App.Instance.SetPaused(false); App.Instance.RestartLesson(); }, "replay").Grow(),
+                     Button(L("pause.camera"), BtnKind.Secondary, () => App.Instance.Camera.NextMode(), "camera").Grow());
+            card.Kids(row);
+            card.Kids(Toggle(L("settings.sound"), App.Settings.sound, v => { App.Settings.sound = v; EngineAudio.Muted = !v; AudioListener.volume = v ? 1 : 0; SaveSystem.Save(); }));
+            card.Kids(Button(L("btn.quit_lesson"), BtnKind.Danger, () => { App.Instance.SetPaused(false); App.Instance.QuitLesson(); }));
+            dim.Add(card);
+            return dim;
+        }
+
+        void Resume()
+        {
+            App.Instance.SetPaused(false);
+            ui.Pop();
+        }
+
+        public override bool OnBack() { Resume(); return true; }
+    }
+}

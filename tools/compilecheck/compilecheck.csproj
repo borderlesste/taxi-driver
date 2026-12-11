@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>ENABLE_LEGACY_INPUT_MANAGER</DefineConstants>
+    <NoWarn>CS0162;CS0414;CS0649;CS0169;CS0067</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Assets/TaxiDriver/Scripts/**/*.cs" Exclude="../../Assets/TaxiDriver/Scripts/Rendering/PostFX.cs" />
+    <Compile Include="Stubs.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="/tmp/unityref/m/lib/netstandard2.0/*.dll" />
+  </ItemGroup>
+</Project>

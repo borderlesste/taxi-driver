@@ -1,0 +1,103 @@
+using UnityEngine;
+
+namespace TaxiDriver
+{
+    /// <summary>Crea y retira el tráfico y los peatones de cada lección.</summary>
+    public static class TrafficManager
+    {
+        static Transform root;
+        static readonly Color[] Paints =
+        {
+            new Color(0.85f, 0.86f, 0.88f), new Color(0.08f, 0.09f, 0.1f), new Color(0.55f, 0.06f, 0.06f), new Color(0.12f, 0.22f, 0.45f),
+            new Color(0.45f, 0.47f, 0.5f), new Color(0.9f, 0.9f, 0.9f), new Color(0.2f, 0.32f, 0.25f), new Color(0.6f, 0.45f, 0.3f)
+        };
+
+        public static void Clear()
+        {
+            if (root != null) Object.Destroy(root.gameObject);
+            root = null;
+            TrafficCar.All.Clear();
+            TrafficCar.StaticObstacles.Clear();
+            Pedestrian.All.Clear();
+            TrafficRules.ResetAll();
+        }
+
+        public static void Populate(LessonDef lesson, Vector3 playerSpawn, bool detailedCars)
+        {
+            Clear();
+            root = new GameObject("Tráfico y peatones").transform;
+            var rnd = new System.Random(lesson.id.GetHashCode());
+            int placed = 0, guard = 0;
+            while (placed < lesson.trafficCars && guard++ < 400)
+            {
+                var a = new Vector2Int(rnd.Next(0, CityLayout.N + 1), rnd.Next(0, CityLayout.N + 1));
+                var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
+                var b = a + dirs[rnd.Next(4)];
+                if (!CityLayout.InGrid(b)) continue;
+                float t = (float)rnd.NextDouble();
+                var probe = Vector3.Lerp(CityLayout.NodePos(a), CityLayout.NodePos(b), Mathf.Lerp(0.2f, 0.7f, t));
+                if (Vector3.Distance(probe, playerSpawn) < 30f) continue;
+                bool clash = false;
+                foreach (var o in TrafficCar.All) if (Vector3.Distance(o.transform.position, probe) < 14f) { clash = true; break; }
+                if (clash) continue;
+                TrafficCar.Spawn(root, a, b, t, Paints[rnd.Next(Paints.Length)], detailedCars && placed < 6);
+                placed++;
+            }
+
+            if (lesson.pedestrians)
+            {
+                int seed = 1;
+                if (lesson.route != null)
+                    for (int k = 1; k < lesson.route.Length; k++)
+                    {
+                        var n = lesson.route[k];
+                        if (CityLayout.Control(n) == NodeControl.Roundabout) continue;
+                        var d = CityLayout.Dir(lesson.route[k - 1], n);
+                        Pedestrian.Spawn(root, n, d, seed++);
+                        // otro peatón en el acceso opuesto o lateral
+                        var side = new Vector3(d.z, 0, -d.x);
+                        var from = n - new Vector2Int((int)side.x, (int)side.z);
+                        if (CityLayout.InGrid(from)) Pedestrian.Spawn(root, n, side, seed++);
+                    }
+            }
+        }
+
+        /// <summary>Auto averiado con luces de emergencia en el carril derecho (lección de cambio de carril).</summary>
+        public static GameObject SpawnBrokenCar(Vector2Int a, Vector2Int b, float along)
+        {
+            if (root == null) root = new GameObject("Tráfico y peatones").transform;
+            var lanes = CityLayout.LanesBetween(a, b);
+            var d = CityLayout.Dir(a, b);
+            var pos = CityLayout.NodePos(a) + d * along + CityLayout.Right(d) * lanes[lanes.Length - 1];
+            var go = new GameObject("Averiado");
+            go.transform.SetParent(root, false);
+            go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(d));
+            var lights = go.AddComponent<VehicleLights>();
+            VehicleFactory.BuildProceduralCarVisual(go.transform, new Color(0.3f, 0.32f, 0.36f), lights, out _);
+            var col = go.AddComponent<BoxCollider>();
+            col.center = new Vector3(0, 0.85f, 0); col.size = new Vector3(1.8f, 1.3f, 4.3f);
+            go.AddComponent<Rigidbody>().isKinematic = true;
+            var hz = go.AddComponent<HazardBlinker>();
+            hz.lights = lights;
+            // triángulo de emergencia
+            var tri = MeshBuilder.Primitive(PrimitiveType.Cube, "Triángulo", go.transform, new Vector3(0, 0.3f, -12f), new Vector3(0.5f, 0.45f, 0.05f), MaterialFactory.Emissive(new Color(0.8f, 0.1f, 0.05f), new Color(1f, 0.1f, 0.05f)));
+            tri.transform.localRotation = Quaternion.Euler(0, 0, 45);
+            TrafficCar.StaticObstacles.Add(go.transform);
+            return go;
+        }
+    }
+
+    /// <summary>Hace parpadear las luces de emergencia de un vehículo detenido.</summary>
+    public class HazardBlinker : MonoBehaviour
+    {
+        public VehicleLights lights;
+        void Update()
+        {
+            if (lights == null) return;
+            bool on = Mathf.Repeat(Time.time, 0.8f) < 0.45f;
+            var c = on ? new Color(4f, 1.6f, 0.1f) : Color.black;
+            foreach (var m in lights.left) MaterialFactory.SetEmission(m, c);
+            foreach (var m in lights.right) MaterialFactory.SetEmission(m, c);
+        }
+    }
+}

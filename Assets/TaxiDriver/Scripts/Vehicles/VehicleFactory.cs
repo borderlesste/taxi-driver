@@ -1,0 +1,423 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace TaxiDriver
+{
+    /// <summary>
+    /// Construye los vehículos. El auto del jugador usa el modelo glTF "Car Concept" (Khronos, CC BY 4.0);
+    /// si no está disponible se usa una carrocería generada por código. La moto se genera por código.
+    /// </summary>
+    public static class VehicleFactory
+    {
+        public static readonly Color TaxiYellow = new Color(0.98f, 0.74f, 0.08f);
+        static readonly string[] WheelNames = { "WheelFrontL", "WheelFrontR", "WheelRearL", "WheelRearR" };
+        static GameObject carPrefab;
+        static bool triedPrefab;
+
+        public static GameObject CarPrefab
+        {
+            get
+            {
+                if (!triedPrefab) { carPrefab = Resources.Load<GameObject>("Models/CarConcept"); triedPrefab = true; }
+                return carPrefab;
+            }
+        }
+
+        public static VehicleController CreatePlayer(VehicleKind kind, Vector3 pos, Quaternion rot)
+        {
+            var root = new GameObject(kind == VehicleKind.Motorcycle ? "Moto jugador" : "Auto jugador");
+            root.transform.SetPositionAndRotation(pos, rot);
+            root.layer = 0;
+            var rb = root.AddComponent<Rigidbody>();
+            var vc = root.AddComponent<VehicleController>();
+            vc.body = rb;
+            var lights = root.AddComponent<VehicleLights>();
+            lights.vehicle = vc;
+            var spec = VehicleSpec.For(kind);
+
+            if (kind == VehicleKind.Motorcycle) BuildMoto(root.transform, vc, lights, spec);
+            else if (!BuildGltfCar(root.transform, vc, lights, spec, TaxiYellow)) BuildProceduralCarPhysics(root.transform, vc, lights, spec, TaxiYellow);
+
+            vc.Init(kind, spec);
+            root.AddComponent<EngineAudio>().vehicle = vc;
+            return vc;
+        }
+
+        // ---------------- Auto glTF ----------------
+
+        static bool BuildGltfCar(Transform root, VehicleController vc, VehicleLights lights, VehicleSpec spec, Color paint)
+        {
+            var prefab = CarPrefab;
+            if (prefab == null) return false;
+            var holder = new GameObject("Modelo").transform;
+            holder.SetParent(root, false);
+            var model = Object.Instantiate(prefab, holder);
+            model.name = "CarConcept";
+            foreach (var c in model.GetComponentsInChildren<Collider>()) Object.Destroy(c);
+
+            var wheelNodes = new Transform[4];
+            for (int i = 0; i < 4; i++) wheelNodes[i] = FindDeep(model.transform, WheelNames[i]);
+            if (System.Array.Exists(wheelNodes, w => w == null))
+            {
+                Debug.LogWarning("El modelo del auto no tiene las ruedas esperadas; se usa carrocería generada.");
+                Object.Destroy(holder.gameObject);
+                return false;
+            }
+
+            // Ocultar logotipos de terceros
+            foreach (var nm in new[] { "License Plate", "InteriorSteeringEmblem" })
+            {
+                var t = FindDeep(model.transform, nm);
+                if (t != null) t.gameObject.SetActive(false);
+            }
+
+            // Alinear el morro con +Z
+            var fl = BoundsOf(wheelNodes[0]).center; var fr = BoundsOf(wheelNodes[1]).center;
+            var rl = BoundsOf(wheelNodes[2]).center; var rr = BoundsOf(wheelNodes[3]).center;
+            var fwd = ((fl + fr) - (rl + rr)); fwd.y = 0;
+            if (fwd.sqrMagnitude > 0.001f)
+            {
+                float yaw = Vector3.SignedAngle(root.rotation * Vector3.forward, fwd.normalized, Vector3.up);
+                holder.rotation = Quaternion.AngleAxis(-yaw, Vector3.up) * holder.rotation;
+            }
+            // Escalar a un largo realista (~4.3 m) y apoyar en el suelo
+            var b = BoundsOf(model.transform);
+            float length = Vector3.Dot(b.size, Abs(root.forward));
+            if (length > 0.1f && (length < 3.5f || length > 5.5f)) holder.localScale *= 4.3f / length;
+            b = BoundsOf(model.transform);
+            holder.position += new Vector3(root.position.x - b.center.x, root.position.y - b.min.y, root.position.z - b.center.z);
+
+            // Pintura, cristales y luces
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.materials;
+                for (int k = 0; k < mats.Length; k++)
+                {
+                    string n = mats[k].name;
+                    if (n.StartsWith("Paint 1")) MaterialFactory.Tint(mats[k], paint);
+                    else if (n.StartsWith("Brakelight") || n.StartsWith("Taillight") || n.StartsWith("Tail Light"))
+                    {
+                        mats[k] = MaterialFactory.Emissive(new Color(0.35f, 0.02f, 0.02f), new Color(0.6f, 0.02f, 0.02f));
+                        lights.brake.Add(mats[k]);
+                    }
+                }
+                r.materials = mats;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            }
+
+            // Ruedas: pivote en el centro de cada rueda
+            var wheelCenters = new Vector3[4];
+            float radius = 0f;
+            for (int i = 0; i < 4; i++)
+            {
+                var wb = BoundsOf(wheelNodes[i]);
+                wheelCenters[i] = wb.center;
+                radius += wb.size.y * 0.5f;
+            }
+            radius /= 4f;
+            if (radius < 0.2f || radius > 0.6f) radius = spec.wheelRadius;
+
+            b = BoundsOf(model.transform);
+            AddCarIndicators(root, lights, b);
+            AddBodyCollider(root, b, radius);
+
+            SetupWheels(root, vc, spec, wheelCenters, radius, wheelNodes);
+            return true;
+        }
+
+        static void AddBodyCollider(Transform root, Bounds worldBounds, float wheelRadius)
+        {
+            var col = root.gameObject.AddComponent<BoxCollider>();
+            var lc = root.InverseTransformPoint(worldBounds.center);
+            var size = root.InverseTransformVector(worldBounds.size);
+            size = Abs(size);
+            float bottomLift = wheelRadius * 0.9f;
+            col.center = new Vector3(lc.x, lc.y + bottomLift * 0.5f, lc.z);
+            col.size = new Vector3(size.x * 0.96f, size.y - bottomLift, size.z * 0.98f);
+            Compat.SetLowFriction(col);
+        }
+
+        static void AddCarIndicators(Transform root, VehicleLights lights, Bounds wb)
+        {
+            var lb = new Bounds(root.InverseTransformPoint(wb.center), Abs(root.InverseTransformVector(wb.size)));
+            float x = lb.extents.x * 0.92f, zf = lb.max.z - 0.05f, zr = lb.min.z + 0.08f, y = lb.min.y + lb.size.y * 0.42f;
+            void Lamp(Vector3 p, List<Material> list, Color baseC)
+            {
+                var m = MaterialFactory.Emissive(baseC, Color.black);
+                list.Add(m);
+                MeshBuilder.Primitive(PrimitiveType.Cube, "Luz", root, p, new Vector3(0.12f, 0.05f, 0.04f), m);
+            }
+            var amber = new Color(0.5f, 0.3f, 0.05f);
+            Lamp(new Vector3(-x, y, zf), lights.left, amber); Lamp(new Vector3(x, y, zf), lights.right, amber);
+            Lamp(new Vector3(-x, y + 0.05f, zr), lights.left, amber); Lamp(new Vector3(x, y + 0.05f, zr), lights.right, amber);
+            var white = new Color(0.6f, 0.6f, 0.6f);
+            Lamp(new Vector3(-x * 0.55f, y - 0.12f, zr), lights.reverse, white);
+            Lamp(new Vector3(x * 0.55f, y - 0.12f, zr), lights.reverse, white);
+        }
+
+        static void SetupWheels(Transform root, VehicleController vc, VehicleSpec spec, Vector3[] worldCenters, float radius, Transform[] visualNodes)
+        {
+            int n = worldCenters.Length;
+            vc.wheels = new WheelCollider[n];
+            vc.wheelVisuals = new Transform[n];
+            vc.wheelVisualOffset = new Quaternion[n];
+            vc.steerWheel = new bool[n]; vc.driveWheel = new bool[n]; vc.rearWheel = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                var local = root.InverseTransformPoint(worldCenters[i]);
+                bool front = local.z > 0;
+                var wcGo = new GameObject("Rueda " + i);
+                wcGo.transform.SetParent(root, false);
+                wcGo.transform.localPosition = local + Vector3.up * spec.suspensionDistance * 0.5f;
+                var wc = wcGo.AddComponent<WheelCollider>();
+                wc.radius = radius;
+                wc.mass = spec.wheelMass;
+                wc.suspensionDistance = spec.suspensionDistance;
+                wc.wheelDampingRate = 0.4f;
+                wc.forceAppPointDistance = 0.1f;
+                var sp = wc.suspensionSpring; sp.spring = spec.spring; sp.damper = spec.damper; sp.targetPosition = 0.45f; wc.suspensionSpring = sp;
+                var ff = wc.forwardFriction; ff.extremumSlip = 0.35f; ff.extremumValue = 1.1f; ff.asymptoteSlip = 0.8f; ff.asymptoteValue = 0.7f; ff.stiffness = 1.6f; wc.forwardFriction = ff;
+                var sf = wc.sidewaysFriction; sf.extremumSlip = 0.22f; sf.extremumValue = 1.0f; sf.asymptoteSlip = 0.5f; sf.asymptoteValue = 0.75f; sf.stiffness = spec.isBike ? 2.6f : 1.9f; wc.sidewaysFriction = sf;
+                vc.wheels[i] = wc;
+                vc.steerWheel[i] = front;
+                vc.driveWheel[i] = spec.isBike ? !front : front; // auto de tracción delantera, moto trasera
+                vc.rearWheel[i] = !front;
+
+                if (visualNodes != null && visualNodes[i] != null)
+                {
+                    var pivot = new GameObject("Pivote rueda " + i).transform;
+                    pivot.SetParent(root, false);
+                    pivot.position = worldCenters[i];
+                    pivot.rotation = root.rotation;
+                    visualNodes[i].SetParent(pivot, true);
+                    vc.wheelVisuals[i] = pivot;
+                    vc.wheelVisualOffset[i] = Quaternion.identity;
+                }
+            }
+        }
+
+        // ---------------- Auto generado (respaldo y tráfico) ----------------
+
+        static void BuildProceduralCarPhysics(Transform root, VehicleController vc, VehicleLights lights, VehicleSpec spec, Color paint)
+        {
+            var visual = BuildProceduralCarVisual(root, paint, lights, out var wheelTs);
+            var b = BoundsOf(visual);
+            AddBodyCollider(root, b, spec.wheelRadius);
+            var centers = new Vector3[4];
+            for (int i = 0; i < 4; i++) centers[i] = wheelTs[i].position;
+            SetupWheels(root, vc, spec, centers, spec.wheelRadius, wheelTs);
+        }
+
+        /// <summary>Carrocería de sedán generada (para tráfico y como respaldo). Devuelve las 4 ruedas (FL, FR, RL, RR).</summary>
+        public static Transform BuildProceduralCarVisual(Transform parent, Color paint, VehicleLights lights, out Transform[] wheels, float length = 4.4f)
+        {
+            var vis = new GameObject("Carrocería").transform;
+            vis.SetParent(parent, false);
+            float s = length / 4.4f;
+            var paintMat = MaterialFactory.Lit(paint, 0.82f, 0.35f);
+            var glassMat = MaterialFactory.Lit(new Color(0.05f, 0.07f, 0.09f), 0.95f, 0.2f);
+            var dark = MaterialFactory.Lit(new Color(0.06f, 0.06f, 0.07f), 0.3f);
+            var trim = MaterialFactory.Lit(new Color(0.12f, 0.12f, 0.13f), 0.5f, 0.2f);
+
+            var bodyMb = new MeshBuilder();
+            bodyMb.ExtrudeProfile(Scale(new[] { new Vector2(-2.2f, 0.32f), new Vector2(2.2f, 0.32f), new Vector2(2.26f, 0.72f), new Vector2(2.05f, 0.86f), new Vector2(1.3f, 0.98f), new Vector2(-1.85f, 0.98f), new Vector2(-2.2f, 0.9f) }, s), 1.78f * s, 1f);
+            MeshBuilder.MakeObject("Chasis", bodyMb.Build("chasis"), paintMat, vis);
+            var cab = new MeshBuilder();
+            cab.ExtrudeProfile(Scale(new[] { new Vector2(-1.75f, 0.97f), new Vector2(1.28f, 0.97f), new Vector2(0.55f, 1.44f), new Vector2(-0.95f, 1.44f) }, s), 1.56f * s, 1f);
+            MeshBuilder.MakeObject("Cabina", cab.Build("cabina"), glassMat, vis);
+            var roof = new MeshBuilder();
+            roof.Box(new Vector3(0, 1.44f * s, -0.2f * s), new Vector3(1.5f * s, 0.05f * s, 1.42f * s), Vector2.one);
+            MeshBuilder.MakeObject("Techo", roof.Build("techo"), paintMat, vis);
+            // pilares y paragolpes
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Paragolpes del.", vis, new Vector3(0, 0.42f * s, 2.22f * s), new Vector3(1.8f * s, 0.18f * s, 0.12f * s), trim);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Paragolpes tras.", vis, new Vector3(0, 0.42f * s, -2.2f * s), new Vector3(1.8f * s, 0.18f * s, 0.12f * s), trim);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Bajos", vis, new Vector3(0, 0.3f * s, 0), new Vector3(1.6f * s, 0.12f * s, 4.1f * s), dark);
+
+            // faros y pilotos
+            var headM = MaterialFactory.Emissive(new Color(0.8f, 0.8f, 0.78f), new Color(0.4f, 0.4f, 0.38f));
+            var tailM = MaterialFactory.Emissive(new Color(0.4f, 0.03f, 0.03f), new Color(0.6f, 0.02f, 0.02f));
+            var indL = MaterialFactory.Emissive(new Color(0.5f, 0.3f, 0.05f), Color.black);
+            var indR = MaterialFactory.Emissive(new Color(0.5f, 0.3f, 0.05f), Color.black);
+            foreach (int side in new[] { -1, 1 })
+            {
+                MeshBuilder.Primitive(PrimitiveType.Cube, "Faro", vis, new Vector3(side * 0.62f * s, 0.74f * s, 2.24f * s), new Vector3(0.42f * s, 0.1f * s, 0.06f * s), headM);
+                MeshBuilder.Primitive(PrimitiveType.Cube, "Piloto", vis, new Vector3(side * 0.66f * s, 0.8f * s, -2.21f * s), new Vector3(0.4f * s, 0.1f * s, 0.06f * s), tailM);
+                MeshBuilder.Primitive(PrimitiveType.Cube, "Intermitente", vis, new Vector3(side * 0.86f * s, 0.62f * s, 2.22f * s), new Vector3(0.1f * s, 0.06f * s, 0.06f * s), side < 0 ? indL : indR);
+                MeshBuilder.Primitive(PrimitiveType.Cube, "Intermitente", vis, new Vector3(side * 0.88f * s, 0.66f * s, -2.2f * s), new Vector3(0.1f * s, 0.06f * s, 0.06f * s), side < 0 ? indL : indR);
+                MeshBuilder.Primitive(PrimitiveType.Cube, "Retrovisor", vis, new Vector3(side * 0.98f * s, 1.02f * s, 1.05f * s), new Vector3(0.18f * s, 0.1f * s, 0.08f * s), paintMat);
+            }
+            if (lights != null)
+            {
+                lights.head.Add(headM); lights.brake.Add(tailM); lights.left.Add(indL); lights.right.Add(indR);
+            }
+
+            // ruedas
+            wheels = new Transform[4];
+            var tire = MaterialFactory.Lit(new Color(0.05f, 0.05f, 0.05f), 0.15f);
+            var rim = MaterialFactory.Lit(new Color(0.7f, 0.72f, 0.75f), 0.75f, 0.9f);
+            float r = 0.33f * s;
+            var pos = new[] { new Vector3(-0.78f, r, 1.38f), new Vector3(0.78f, r, 1.38f), new Vector3(-0.78f, r, -1.35f), new Vector3(0.78f, r, -1.35f) };
+            for (int i = 0; i < 4; i++)
+            {
+                var w = new GameObject("Rueda visual " + i).transform;
+                w.SetParent(vis, false);
+                w.localPosition = new Vector3(pos[i].x * s, r, pos[i].z * s);
+                var t = MeshBuilder.Primitive(PrimitiveType.Cylinder, "Neumático", w, Vector3.zero, new Vector3(r * 2, 0.11f * s, r * 2), tire);
+                t.transform.localRotation = Quaternion.Euler(0, 0, 90);
+                var rm = MeshBuilder.Primitive(PrimitiveType.Cylinder, "Llanta", w, new Vector3(Mathf.Sign(pos[i].x) * 0.02f * s, 0, 0), new Vector3(r * 1.3f, 0.112f * s, r * 1.3f), rim);
+                rm.transform.localRotation = Quaternion.Euler(0, 0, 90);
+                wheels[i] = w;
+            }
+            return vis;
+        }
+
+        static Vector2[] Scale(Vector2[] p, float s)
+        {
+            for (int i = 0; i < p.Length; i++) p[i] *= s;
+            return p;
+        }
+
+        // ---------------- Moto 125 cc ----------------
+
+        static void BuildMoto(Transform root, VehicleController vc, VehicleLights lights, VehicleSpec spec)
+        {
+            var lean = new GameObject("Inclinación").transform;
+            lean.SetParent(root, false);
+            vc.leanRoot = lean;
+
+            var paint = MaterialFactory.Lit(TaxiYellow, 0.85f, 0.3f);
+            var black = MaterialFactory.Lit(new Color(0.05f, 0.05f, 0.06f), 0.35f, 0.1f);
+            var metal = MaterialFactory.Lit(new Color(0.65f, 0.67f, 0.7f), 0.8f, 0.95f);
+            var seat = MaterialFactory.Lit(new Color(0.08f, 0.08f, 0.08f), 0.2f);
+            var tire = MaterialFactory.Lit(new Color(0.04f, 0.04f, 0.04f), 0.15f);
+            var jacket = MaterialFactory.Lit(new Color(0.12f, 0.14f, 0.18f), 0.25f);
+            var pants = MaterialFactory.Lit(new Color(0.16f, 0.18f, 0.24f), 0.2f);
+            var helmet = MaterialFactory.Lit(new Color(0.92f, 0.92f, 0.94f), 0.9f, 0.1f);
+            var visor = MaterialFactory.Lit(new Color(0.05f, 0.06f, 0.08f), 0.95f, 0.4f);
+            float r = spec.wheelRadius;
+
+            // chasis
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Bastidor", lean, new Vector3(0, 0.55f, 0), new Vector3(0.12f, 0.12f, 1.0f), black).transform.localRotation = Quaternion.Euler(-8, 0, 0);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Motor", lean, new Vector3(0, 0.42f, 0.05f), new Vector3(0.28f, 0.3f, 0.42f), metal);
+            MeshBuilder.Primitive(PrimitiveType.Sphere, "Depósito", lean, new Vector3(0, 0.82f, 0.22f), new Vector3(0.34f, 0.24f, 0.55f), paint);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Asiento", lean, new Vector3(0, 0.8f, -0.28f), new Vector3(0.26f, 0.1f, 0.62f), seat);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Colín", lean, new Vector3(0, 0.78f, -0.66f), new Vector3(0.2f, 0.12f, 0.3f), paint).transform.localRotation = Quaternion.Euler(-12, 0, 0);
+            var exhaust = MeshBuilder.Primitive(PrimitiveType.Cylinder, "Escape", lean, new Vector3(0.16f, 0.38f, -0.42f), new Vector3(0.09f, 0.32f, 0.09f), metal);
+            exhaust.transform.localRotation = Quaternion.Euler(80, 0, 0);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Basculante", lean, new Vector3(0.08f, r, -0.42f), new Vector3(0.05f, 0.06f, 0.6f), black);
+
+            // horquilla y manillar (giran)
+            var steer = new GameObject("Dirección").transform;
+            steer.SetParent(lean, false);
+            steer.localPosition = new Vector3(0, 0.95f, 0.55f);
+            steer.localRotation = Quaternion.identity;
+            vc.steeringVisual = steer;
+            foreach (int side in new[] { -1, 1 })
+            {
+                var f = MeshBuilder.Primitive(PrimitiveType.Cylinder, "Horquilla", steer, new Vector3(side * 0.09f, -0.32f, 0.12f), new Vector3(0.05f, 0.36f, 0.05f), metal);
+                f.transform.localRotation = Quaternion.Euler(-22, 0, 0);
+            }
+            var bar = MeshBuilder.Primitive(PrimitiveType.Cylinder, "Manillar", steer, new Vector3(0, 0.08f, -0.05f), new Vector3(0.04f, 0.36f, 0.04f), black);
+            bar.transform.localRotation = Quaternion.Euler(0, 0, 90);
+            var headM = MaterialFactory.Emissive(new Color(0.85f, 0.85f, 0.8f), new Color(0.5f, 0.5f, 0.45f));
+            MeshBuilder.Primitive(PrimitiveType.Sphere, "Faro", steer, new Vector3(0, -0.06f, 0.14f), new Vector3(0.18f, 0.16f, 0.1f), headM);
+            lights.head.Add(headM);
+            var indL = MaterialFactory.Emissive(new Color(0.5f, 0.3f, 0.05f), Color.black);
+            var indR = MaterialFactory.Emissive(new Color(0.5f, 0.3f, 0.05f), Color.black);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Int. izq", steer, new Vector3(-0.16f, -0.04f, 0.1f), Vector3.one * 0.05f, indL);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Int. der", steer, new Vector3(0.16f, -0.04f, 0.1f), Vector3.one * 0.05f, indR);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Int. izq t", lean, new Vector3(-0.12f, 0.74f, -0.86f), Vector3.one * 0.05f, indL);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Int. der t", lean, new Vector3(0.12f, 0.74f, -0.86f), Vector3.one * 0.05f, indR);
+            lights.left.Add(indL); lights.right.Add(indR);
+            var tail = MaterialFactory.Emissive(new Color(0.4f, 0.03f, 0.03f), new Color(0.6f, 0.02f, 0.02f));
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Piloto", lean, new Vector3(0, 0.8f, -0.84f), new Vector3(0.12f, 0.05f, 0.04f), tail);
+            lights.brake.Add(tail);
+
+            // piloto (conductor)
+            var rider = new GameObject("Conductor").transform;
+            rider.SetParent(lean, false);
+            MeshBuilder.Primitive(PrimitiveType.Capsule, "Torso", rider, new Vector3(0, 1.18f, -0.12f), new Vector3(0.38f, 0.34f, 0.26f), jacket).transform.localRotation = Quaternion.Euler(22, 0, 0);
+            MeshBuilder.Primitive(PrimitiveType.Sphere, "Casco", rider, new Vector3(0, 1.58f, 0.02f), new Vector3(0.27f, 0.29f, 0.3f), helmet);
+            MeshBuilder.Primitive(PrimitiveType.Cube, "Visera", rider, new Vector3(0, 1.58f, 0.15f), new Vector3(0.2f, 0.1f, 0.06f), visor);
+            foreach (int side in new[] { -1, 1 })
+            {
+                MeshBuilder.Primitive(PrimitiveType.Capsule, "Brazo", rider, new Vector3(side * 0.2f, 1.18f, 0.22f), new Vector3(0.1f, 0.24f, 0.1f), jacket).transform.localRotation = Quaternion.Euler(70, 0, side * -10);
+                MeshBuilder.Primitive(PrimitiveType.Capsule, "Muslo", rider, new Vector3(side * 0.17f, 0.86f, -0.02f), new Vector3(0.14f, 0.24f, 0.14f), pants).transform.localRotation = Quaternion.Euler(80, 0, 0);
+                MeshBuilder.Primitive(PrimitiveType.Capsule, "Pierna", rider, new Vector3(side * 0.19f, 0.6f, 0.12f), new Vector3(0.12f, 0.22f, 0.12f), pants).transform.localRotation = Quaternion.Euler(-20, 0, 0);
+            }
+
+            // ruedas visuales
+            var wheelTs = new Transform[2];
+            var centers = new Vector3[2];
+            var local = new[] { new Vector3(0, r, 0.72f), new Vector3(0, r, -0.68f) };
+            for (int i = 0; i < 2; i++)
+            {
+                var w = new GameObject("Rueda visual " + i).transform;
+                w.SetParent(lean, false);
+                w.localPosition = local[i];
+                var t = MeshBuilder.Primitive(PrimitiveType.Cylinder, "Neumático", w, Vector3.zero, new Vector3(r * 2, 0.06f, r * 2), tire);
+                t.transform.localRotation = Quaternion.Euler(0, 0, 90);
+                var d = MeshBuilder.Primitive(PrimitiveType.Cylinder, "Llanta", w, Vector3.zero, new Vector3(r * 1.45f, 0.065f, r * 1.45f), metal);
+                d.transform.localRotation = Quaternion.Euler(0, 0, 90);
+                wheelTs[i] = w;
+                centers[i] = root.TransformPoint(local[i]);
+            }
+
+            // colisionador del conjunto
+            var col = root.gameObject.AddComponent<CapsuleCollider>();
+            col.direction = 2; col.radius = 0.28f; col.height = 1.9f; col.center = new Vector3(0, 0.75f, 0);
+            var head = root.gameObject.AddComponent<SphereCollider>();
+            head.radius = 0.25f; head.center = new Vector3(0, 1.45f, 0);
+
+            SetupWheels(root, vc, spec, centers, r, null);
+            // las ruedas visuales cuelgan de 'lean' para inclinarse con la moto; se animan aquí
+            var anim = root.gameObject.AddComponent<BikeWheelAnimator>();
+            anim.vehicle = vc; anim.visuals = wheelTs; anim.radius = r;
+        }
+
+        // ---------------- utilidades ----------------
+
+        public static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            for (int i = 0; i < t.childCount; i++)
+            {
+                var r = FindDeep(t.GetChild(i), name);
+                if (r != null) return r;
+            }
+            return null;
+        }
+
+        public static Bounds BoundsOf(Transform t)
+        {
+            var rs = t.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) return new Bounds(t.position, Vector3.zero);
+            var b = rs[0].bounds;
+            for (int i = 1; i < rs.Length; i++) b.Encapsulate(rs[i].bounds);
+            return b;
+        }
+
+        static Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+    }
+
+    /// <summary>Gira las ruedas visuales de la moto (que se inclinan con el conjunto).</summary>
+    public class BikeWheelAnimator : MonoBehaviour
+    {
+        public VehicleController vehicle;
+        public Transform[] visuals;
+        public float radius = 0.3f;
+        float spin;
+
+        void Update()
+        {
+            if (vehicle == null) return;
+            spin += vehicle.ForwardSpeed / radius * Mathf.Rad2Deg * Time.deltaTime;
+            for (int i = 0; i < visuals.Length; i++)
+            {
+                if (visuals[i] == null) continue;
+                float steer = i == 0 ? vehicle.SteerAngle : 0f;
+                visuals[i].localRotation = Quaternion.Euler(0, steer, 0) * Quaternion.Euler(spin, 0, 0);
+            }
+        }
+    }
+}

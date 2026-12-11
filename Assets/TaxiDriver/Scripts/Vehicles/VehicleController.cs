@@ -321,7 +321,9 @@ namespace TaxiDriver
 
                 // Control de tracción suave: si la rueda motriz patina mucho se recorta el par
                 float tq = driveWheel[i] && driven > 0 ? wheelTorque / driven : 0f;
-                if (grounded && Mathf.Abs(slipF) > 0.45f && Mathf.Sign(slipF) == Mathf.Sign(tq))
+                // (solo en marcha: parado o casi parado el deslizamiento que da la rueda es ruido y cortaba el par al arrancar,
+                // lo que calaba el motor)
+                if (grounded && speed > 3f && Mathf.Abs(slipF) > 0.45f && Mathf.Sign(slipF) == Mathf.Sign(tq))
                     tq *= Mathf.Clamp01(1f - (Mathf.Abs(slipF) - 0.45f) * 2.5f);
                 w.motorTorque = tq;
 

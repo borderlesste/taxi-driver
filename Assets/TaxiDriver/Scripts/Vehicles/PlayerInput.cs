@@ -42,7 +42,7 @@ namespace TaxiDriver
             else if ((ControlMode)App.Settings.controlMode == ControlMode.Tilt) targetSteer = TiltSteer();
             else targetSteer = TouchControls.wheel;
             // con teclado la dirección vuelve al centro de forma progresiva
-            steer = Mathf.MoveTowards(steer, targetSteer, (anyKey ? 2.5f : 8f) * dt);
+            steer = Mathf.MoveTowards(steer, targetSteer, (anyKey ? 2.5f : 14f) * dt);   // con el volante táctil, casi sin retraso
 
             float tThr = Mathf.Max(kThr, TouchControls.throttle ? TouchControls.throttleAmount : 0f);
             float tBrk = Mathf.Max(kBrk, TouchControls.brake ? TouchControls.brakeAmount : 0f);

@@ -13,7 +13,7 @@ namespace TaxiDriver
         Label pointsLbl, lessonLbl, speedLbl, gearLbl, instrLbl, distLbl, engineHint;
         VisualElement instrIcon, wheel, mapImg, mapArrow, limitSign, keyBtn, leftInd, rightInd, rpmFill;
         VisualElement[] autoChips;
-        float wheelAngle, wheelStartAngle, pointerStartAngle;
+        float wheelAngle;
         int wheelPointer = -1;
         string lastInstr, lastLimit;
         int lastScore = -1;
@@ -82,8 +82,7 @@ namespace TaxiDriver
             // --- abajo izquierda: volante o calibrar inclinación
             if (App.Settings.controlMode == (int)ControlMode.TouchWheel)
             {
-                wheel = BuildWheel().Absolute(26, null, null, 18);
-                root.Add(wheel);
+                root.Add(BuildWheel());
             }
             else
             {
@@ -202,9 +201,16 @@ namespace TaxiDriver
             el.RegisterCallback<PointerCaptureOutEvent>(e => set(false));
         }
 
+        /// <summary>
+        /// Volante táctil. La zona que responde es más grande que el dibujo (se puede agarrar por fuera del aro).
+        /// Se gira arrastrando el dedo alrededor del centro; cerca del centro, donde el ángulo es inestable,
+        /// cuenta el desplazamiento horizontal. Así responde igual desde cualquier punto donde se apoye el pulgar.
+        /// </summary>
         VisualElement BuildWheel()
         {
-            var w = new VisualElement().Size(150, 150).Radius(75).Border(14, new Color(0.95f, 0.96f, 0.97f, 0.85f)).Center();
+            var zone = new VisualElement().Size(206, 206).Absolute(0, null, null, 0);
+            var w = new VisualElement().Size(150, 150).Radius(75).Border(14, new Color(0.95f, 0.96f, 0.97f, 0.85f)).Center().Absolute(26, null, null, 18);
+            w.pickingMode = PickingMode.Ignore;
             var bar = new VisualElement().Size(122, 12).Bg(new Color(0.95f, 0.96f, 0.97f, 0.85f));
             bar.pickingMode = PickingMode.Ignore;
             var spoke = new VisualElement().Size(12, 50).Bg(new Color(0.95f, 0.96f, 0.97f, 0.85f)).Absolute(55, 68);
@@ -214,28 +220,39 @@ namespace TaxiDriver
             var mark = new VisualElement().Size(8, 14).Radius(3).Bg(Theme.Accent).Absolute(57, -14);
             mark.pickingMode = PickingMode.Ignore;
             w.Add(bar); w.Add(spoke); w.Add(hub); w.Add(mark);
-            w.RegisterCallback<PointerDownEvent>(e =>
+            zone.Add(w);
+            wheel = w;
+            Vector2 last = default;
+            zone.RegisterCallback<PointerDownEvent>(e =>
             {
-                w.CapturePointer(e.pointerId);
+                if (wheelPointer >= 0) return;
+                zone.CapturePointer(e.pointerId);
                 wheelPointer = e.pointerId;
-                pointerStartAngle = AngleOf(w, e.position);
-                wheelStartAngle = wheelAngle;
+                last = e.position;
             });
-            w.RegisterCallback<PointerMoveEvent>(e =>
+            zone.RegisterCallback<PointerMoveEvent>(e =>
             {
                 if (e.pointerId != wheelPointer) return;
-                float a = AngleOf(w, e.position);
-                wheelAngle = Mathf.Clamp(wheelStartAngle + Mathf.DeltaAngle(pointerStartAngle, a), -200f, 200f);
-                pointerStartAngle = a; wheelStartAngle = wheelAngle;
+                Vector2 p = e.position;
+                var c = w.worldBound.center;
+                float radius = Mathf.Max(1f, w.worldBound.width * 0.5f);
+                float dist = Vector2.Distance(p, c);
+                // giro alrededor del centro (en grados, horario positivo)
+                float rot = Mathf.DeltaAngle(AngleOf(c, last), AngleOf(c, p));
+                // desplazamiento horizontal: medio aro recorrido = 160°
+                float drag = (p.x - last.x) / radius * 160f;
+                float t = Mathf.InverseLerp(0.25f, 0.6f, dist / radius);
+                float delta = Mathf.Lerp(drag, rot, t);
+                wheelAngle = Mathf.Clamp(wheelAngle + delta, -180f, 180f);
+                last = p;
             });
-            w.RegisterCallback<PointerUpEvent>(e => { if (e.pointerId == wheelPointer) { w.ReleasePointer(e.pointerId); wheelPointer = -1; } });
-            w.RegisterCallback<PointerCaptureOutEvent>(e => wheelPointer = -1);
-            return w;
+            zone.RegisterCallback<PointerUpEvent>(e => { if (e.pointerId == wheelPointer) { zone.ReleasePointer(e.pointerId); wheelPointer = -1; } });
+            zone.RegisterCallback<PointerCaptureOutEvent>(e => wheelPointer = -1);
+            return zone;
         }
 
-        static float AngleOf(VisualElement w, Vector3 pos)
+        static float AngleOf(Vector2 c, Vector2 pos)
         {
-            var c = w.worldBound.center;
             // ángulo en sentido horario desde arriba (y de la UI crece hacia abajo)
             return Mathf.Atan2(pos.x - c.x, -(pos.y - c.y)) * Mathf.Rad2Deg;
         }
@@ -246,9 +263,10 @@ namespace TaxiDriver
             // volante: vuelve al centro al soltarlo
             if (wheel != null)
             {
-                if (wheelPointer < 0) wheelAngle = Mathf.MoveTowards(wheelAngle, 0f, 420f * Time.unscaledDeltaTime);
+                // al soltarlo vuelve al centro con suavidad, más rápido cuanto más girado está (como la autoalineación real)
+                if (wheelPointer < 0) wheelAngle = Mathf.MoveTowards(wheelAngle, 0f, (180f + Mathf.Abs(wheelAngle) * 3f) * Time.unscaledDeltaTime);
                 wheel.style.rotate = new Rotate(new Angle(wheelAngle, AngleUnit.Degree));
-                TouchControls.wheel = Mathf.Clamp(wheelAngle / 160f, -1f, 1f);
+                TouchControls.wheel = Mathf.Clamp(wheelAngle / 150f, -1f, 1f);
             }
             if (run.Score != lastScore) { lastScore = run.Score; pointsLbl.text = L("hud.points", run.Score); pointsLbl.style.color = run.Score >= LessonCatalog.PassScore ? Theme.Accent : Theme.Bad; }
             int kmh = Mathf.RoundToInt(veh.SpeedKmh);

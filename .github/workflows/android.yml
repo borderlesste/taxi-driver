@@ -1,0 +1,65 @@
+# Compila el APK de Android en GitHub (sin instalar Unity en tu equipo).
+# Necesita estos secretos del repositorio (Settings > Secrets and variables > Actions):
+#   UNITY_LICENSE   contenido del archivo .ulf de tu licencia Personal
+#   UNITY_EMAIL     correo de tu cuenta de Unity
+#   UNITY_PASSWORD  contraseña de tu cuenta de Unity
+# Guía de activación: https://game.ci/docs/github/activation
+name: Compilar APK Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["Assets/**", "Packages/**", "ProjectSettings/**", ".github/workflows/android.yml"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Liberar espacio en disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Packages/manifest.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: Library-Android-
+
+      - name: Compilar con Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          buildMethod: TaxiDriver.EditorTools.BuildAndroid.Build
+          androidExportType: androidPackage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TaxiDriver-apk
+          path: Builds/*.apk
+          if-no-files-found: error
+
+  compile-check:
+    # Comprobación rápida del C# sin Unity (referencias de UnityEngine desde NuGet).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Descargar referencias de UnityEngine
+        run: |
+          mkdir -p /tmp/unityref/m
+          curl -sSL https://api.nuget.org/v3-flatcontainer/unityengine.modules/2021.3.33/unityengine.modules.2021.3.33.nupkg -o /tmp/unityref/m.zip
+          unzip -q /tmp/unityref/m.zip -d /tmp/unityref/m
+      - run: dotnet build tools/compilecheck/compilecheck.csproj -nologo

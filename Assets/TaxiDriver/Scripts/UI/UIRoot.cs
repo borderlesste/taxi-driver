@@ -74,6 +74,25 @@ namespace TaxiDriver
             landscapeLayout = land;
             panel.referenceResolution = land ? new Vector2Int(844, 390) : new Vector2Int(390, 844);
             panel.match = land ? 1f : 0f;
+            // Al girar la pantalla el margen seguro (muesca) cambia de lado
+            foreach (var e in built.Values) ApplyInsets(e);
+        }
+
+        void ApplyInsets(VisualElement el)
+        {
+            var ins = SafeInsets();
+            el.style.paddingLeft = ins.x; el.style.paddingTop = ins.y; el.style.paddingRight = ins.z; el.style.paddingBottom = ins.w;
+        }
+
+        /// <summary>
+        /// Una pantalla horizontal (el HUD) no se muestra mientras el teléfono sigue en vertical: en 390 de ancho
+        /// los controles no caben y se amontonan (pasaba al girar la pantalla y detrás de los anuncios).
+        /// </summary>
+        void UpdateOrientationGate()
+        {
+            var c = Current;
+            bool wrong = c != null && (c.Landscape != landscapeLayout) && !(c is PauseScreen);
+            screenLayer.style.visibility = wrong ? Visibility.Hidden : Visibility.Visible;
         }
 
         /// <summary>Margen seguro (muesca/cámara) en unidades de la interfaz.</summary>
@@ -101,11 +120,11 @@ namespace TaxiDriver
             content.style.flexGrow = 1;
             var el = new VisualElement().Absolute(0, 0, 0, 0);
             if (!s.Overlay && !s.Landscape) el.Bg(Theme.Bg);
-            var ins = SafeInsets();
-            el.style.paddingLeft = ins.x; el.style.paddingTop = ins.y; el.style.paddingRight = ins.z; el.style.paddingBottom = ins.w;
+            ApplyInsets(el);
             el.Add(content);
             built[s] = el;
             screenLayer.Add(el);
+            UpdateOrientationGate();
         }
 
         public void Pop()
@@ -145,6 +164,7 @@ namespace TaxiDriver
         void Update()
         {
             UpdateLayout(false);
+            UpdateOrientationGate();
             Current?.Tick();
         }
 

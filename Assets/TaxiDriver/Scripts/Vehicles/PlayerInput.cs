@@ -49,11 +49,19 @@ namespace TaxiDriver
             throttle = Mathf.MoveTowards(throttle, tThr, (tThr > throttle ? 2.2f : 4f) * dt);
             brake = Mathf.MoveTowards(brake, tBrk, (tBrk > brake ? 3f : 5f) * dt);
             // soltar el embrague poco a poco, como en la realidad
-            clutch = Mathf.MoveTowards(clutch, tClu, (tClu > clutch ? 6f : 0.75f) * dt);
+            clutch = ClutchPedal(clutch, tClu, dt);
 
             vehicle.input = new DriveInput { steer = steer, throttle = throttle, brake = brake, clutch = clutch, handbrake = kHand || TouchControls.handbrake };
             if (test != null) RunTest();
             if (telemetry) Telemetry();
+        }
+
+        /// <summary>Pedal de embrague con botón: baja rápido y sube despacio, más despacio aún en la zona de fricción
+        /// (entre el 20 % y el 75 % del recorrido), como lo suelta un conductor con cuidado.</summary>
+        public static float ClutchPedal(float current, float target, float dt)
+        {
+            float rate = target > current ? 6f : (current > 0.15f && current < 0.8f ? 0.35f : 0.9f);
+            return Mathf.MoveTowards(current, target, rate * dt);
         }
 
         // ---------- Pruebas automáticas en el teléfono ----------
@@ -66,6 +74,7 @@ namespace TaxiDriver
         float testT, telT;
         bool telemetry;
         DriveInput testInput;
+        float clutchBtn = -1f;
 
         void Start()
         {
@@ -104,7 +113,8 @@ namespace TaxiDriver
                     case "throttle": testInput.throttle = F(v); break;
                     case "brake": testInput.brake = F(v); break;
                     case "steer": testInput.steer = F(v); break;
-                    case "clutch": testInput.clutch = F(v); break;
+                    case "clutch": testInput.clutch = F(v); clutchBtn = -1f; break;
+                    case "clutchbtn": clutchBtn = F(v); break;   // como el botón: 1 pisar, 0 soltar
                     case "start": vehicle.TryStartEngine(); break;
                     case "shift": vehicle.input = testInput; vehicle.ShiftManual((int)F(v)); break;
                     case "mode": vehicle.SetAutoMode((AutoMode)System.Enum.Parse(typeof(AutoMode), v)); break;
@@ -112,6 +122,7 @@ namespace TaxiDriver
                 }
                 Debug.Log("TDTEL step t=" + testT.ToString("F2") + " " + string.Join(" ", p));
             }
+            if (clutchBtn >= 0f) testInput.clutch = ClutchPedal(testInput.clutch, clutchBtn, Time.deltaTime);
             vehicle.input = testInput;
         }
 

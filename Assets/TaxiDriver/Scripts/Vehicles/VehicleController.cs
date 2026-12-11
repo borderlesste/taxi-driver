@@ -249,7 +249,7 @@ namespace TaxiDriver
             if (EngineOn)
             {
                 // Ralentí y anticalado: la centralita abre gas cuando las rpm caen por debajo del ralentí
-                float gov = rpm < spec.idleRpm * 1.1f ? Mathf.Clamp01((spec.idleRpm - rpm) / 300f + 0.12f) * 0.85f : 0f;
+                float gov = rpm < spec.idleRpm * 1.1f ? Mathf.Clamp01((spec.idleRpm - rpm) / 300f + 0.12f) : 0f;
                 float effThrottle = Mathf.Max(throttle, gov);
                 if (rpm > spec.maxRpm) effThrottle = 0f; // corte de inyección
                 engineT = spec.torqueCurve.Evaluate(rpm) * effThrottle - EngineDrag(rpm);

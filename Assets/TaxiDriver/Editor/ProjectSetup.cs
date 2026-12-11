@@ -214,14 +214,10 @@ namespace TaxiDriver.EditorTools
             PlayerSettings.Android.forceInternetPermission = true;
             PlayerSettings.SplashScreen.backgroundColor = new Color(0.055f, 0.067f, 0.086f);
 
-            // Entrada: sistema nuevo y antiguo a la vez (activeInputHandler = 2)
-            var ps = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
-            if (ps != null && ps.Length > 0)
-            {
-                var so = new SerializedObject(ps[0]);
-                var p = so.FindProperty("activeInputHandler");
-                if (p != null && p.intValue != 2) { p.intValue = 2; so.ApplyModifiedProperties(); }
-            }
+            // El manejador de entrada (activeInputHandler) no se cambia aquí: el editor solo lo aplica
+            // al reiniciarse, y cambiarlo justo antes de compilar hace que el editor y el APK compilen
+            // con sistemas de entrada distintos ("script class layout is incompatible").
+            // El código funciona con cualquiera de los dos (#if ENABLE_INPUT_SYSTEM / ENABLE_LEGACY_INPUT_MANAGER).
         }
 
         // ---------------- escena ----------------

@@ -31,3 +31,7 @@ crashlytics-build.properties
 /tools/compilecheck/bin/
 /tools/compilecheck/obj/
 !/tools/compilecheck/compilecheck.csproj
+
+# Llaves de firma: nunca en el repositorio
+*.keystore
+*.jks

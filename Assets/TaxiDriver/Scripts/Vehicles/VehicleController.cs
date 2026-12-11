@@ -278,6 +278,11 @@ namespace TaxiDriver
             }
             else if (cap > 0.5f)
             {
+                // Ayuda al arranque: mientras el pedal está en la zona de fricción, el embrague no deja caer el motor
+                // por debajo de ~600 rpm (como el control de ralentí de los coches modernos). Si se suelta del todo
+                // con el coche aún parado, o se frena hasta parar sin pisar el embrague, el motor se cala igual.
+                if (!spec.automatic && engagement < 0.98f && EngineOn)
+                    cap *= Mathf.Clamp01((rpm - spec.idleRpm * 0.5f) / (spec.idleRpm * 0.4f));
                 // Embrague: si puede transmitir el par necesario para igualar velocidades, queda acoplado y el motor gira
                 // con las ruedas; si no, patina transmitiendo su capacidad máxima. Resolverlo así es estable (no vibra).
                 float needed = engineT - spec.engineInertia * (coupledW - engineW) / dt;

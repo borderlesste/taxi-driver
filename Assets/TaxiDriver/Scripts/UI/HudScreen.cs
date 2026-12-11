@@ -152,7 +152,7 @@ namespace TaxiDriver
                 var clutch = Pedal(L(veh.spec.isBike ? "hud.clutch_lever" : "hud.clutch"), Theme.Info, ClutchW, 96, on => TouchControls.clutch = on, null);
                 br.Kids(clutch);
             }
-            br.Kids(Pedal(L("hud.brake"), Theme.Bad, BrakeW, 96, on => TouchControls.brake = on, null));
+            br.Kids(Pedal(L("hud.brake"), Theme.Bad, BrakeW, 96, on => TouchControls.brake = on, a => TouchControls.brakeAmount = a));
             br.Kids(Pedal(L("hud.gas"), Theme.Good, GasW, 130, on => TouchControls.throttle = on, a => TouchControls.throttleAmount = a));
             root.Add(br);
 

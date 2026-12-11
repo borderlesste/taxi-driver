@@ -11,7 +11,8 @@ namespace TaxiDriver
         public static float wheel;      // -1..1 volante táctil
         public static bool throttle, brake, clutch, handbrake;
         public static float throttleAmount = 1f;
-        public static void Reset() { wheel = 0; throttle = brake = clutch = handbrake = false; throttleAmount = 1f; }
+        public static float brakeAmount = 1f;
+        public static void Reset() { wheel = 0; throttle = brake = clutch = handbrake = false; throttleAmount = 1f; brakeAmount = 1f; }
     }
 
     /// <summary>Combina teclado (pruebas en el editor), controles táctiles e inclinación en una DriveInput.</summary>
@@ -44,10 +45,11 @@ namespace TaxiDriver
             steer = Mathf.MoveTowards(steer, targetSteer, (anyKey ? 2.5f : 8f) * dt);
 
             float tThr = Mathf.Max(kThr, TouchControls.throttle ? TouchControls.throttleAmount : 0f);
-            float tBrk = Mathf.Max(kBrk, TouchControls.brake ? 1f : 0f);
+            float tBrk = Mathf.Max(kBrk, TouchControls.brake ? TouchControls.brakeAmount : 0f);
             float tClu = Mathf.Max(kClu, TouchControls.clutch ? 1f : 0f);
             throttle = Mathf.MoveTowards(throttle, tThr, (tThr > throttle ? 2.2f : 4f) * dt);
-            brake = Mathf.MoveTowards(brake, tBrk, (tBrk > brake ? 3f : 5f) * dt);
+            // la presión de freno sube progresivamente: un toque frena suave, mantener pulsado frena fuerte
+            brake = Mathf.MoveTowards(brake, tBrk, (tBrk > brake ? (brake < 0.4f ? 1.2f : 2f) : 5f) * dt);
             // soltar el embrague poco a poco, como en la realidad
             clutch = ClutchPedal(clutch, tClu, dt);
 

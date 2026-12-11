@@ -51,6 +51,7 @@ namespace TaxiDriver
             if (prefab == null) return false;
             var holder = new GameObject("Modelo").transform;
             holder.SetParent(root, false);
+            vc.bodyVisual = holder;
             var model = Object.Instantiate(prefab, holder);
             model.name = "CarConcept";
             foreach (var c in model.GetComponentsInChildren<Collider>()) Object.Destroy(c);
@@ -239,6 +240,7 @@ namespace TaxiDriver
             var visual = BuildProceduralCarVisual(root, paint, lights, out var wheelTs);
             var b = BoundsOf(visual);
             AddBodyCollider(root, b, spec.wheelRadius);
+            vc.bodyVisual = visual;
             var centers = new Vector3[4];
             for (int i = 0; i < 4; i++) centers[i] = wheelTs[i].position;
             SetupWheels(root, vc, spec, centers, spec.wheelRadius, wheelTs);

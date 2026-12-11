@@ -32,6 +32,7 @@ namespace TaxiDriver
         public bool[] steerWheel, driveWheel, rearWheel;
         public Transform leanRoot;            // moto: se inclina en las curvas
         public Transform steeringVisual;      // manillar o volante
+        public Transform bodyVisual;          // carrocería: se inclina al frenar, acelerar y en las curvas (solo visual)
 
         public DriveInput input;
         public bool inputEnabled = true;
@@ -60,11 +61,12 @@ namespace TaxiDriver
 
         float engineW;            // rad/s
         float wheelRpmF;
+        Vector3 lastLocalVel, bodyAccel; float bodyRoll, bodyPitch, bodyRollV, bodyPitchV;
         // Rozamiento interno del motor: se opone al giro y es nulo con el motor parado
         float EngineDrag(float rpm) => (spec.engineFriction + Mathf.Abs(rpm) * spec.engineFriction * 0.00035f) * Mathf.Clamp(engineW / 5f, -1f, 1f);
         float wheelbase = 2.6f;
         float[] abs;              // factor de ABS por rueda (1 = freno completo)
-        const float MaxLateralAccel = 8.0f;   // m/s², agarre de un neumático de calle en asfalto seco
+        const float MaxLateralAccel = 7.5f;   // m/s², agarre de un neumático de calle en asfalto seco
         float shiftTimer;
         float lastIndicatorTime = -99f;
         int lastIndicatorSide;
@@ -225,12 +227,13 @@ namespace TaxiDriver
             float totalRatio = ratio * spec.finalDrive;
             float coupledW = wheelRpm * totalRatio * RpmToRad;   // velocidad del motor si el embrague estuviera acoplado
 
-            // Embrague: manual por el jugador; automático = convertidor de par simplificado
+            // Embrague: manual por el jugador. La caja automática usa un convertidor de par (más abajo).
             float engagement;
             if (spec.automatic)
             {
-                float rpmNow = engineW / RpmToRad;
-                engagement = (shiftTimer > 0.35f) ? 0.15f : 0.08f + 0.92f * Mathf.Clamp01((rpmNow - spec.idleRpm * 0.95f) / 1400f);
+                // Embrague de bloqueo del convertidor: en marchas largas, sin pisar a fondo y con poca diferencia de giro
+                float sr = engineW > 1f ? coupledW / engineW : 0f;
+                engagement = Gear >= 2 && sr > 0.9f && sr < 1.15f && inp.throttle < 0.9f && shiftTimer <= 0f ? 1f : 0f;
                 if (Mode == AutoMode.P || Mode == AutoMode.N) engagement = 0f;
             }
             else
@@ -243,7 +246,8 @@ namespace TaxiDriver
             if (Gear == 0 || !EngineOn && spec.automatic) engagement = 0f;
             ClutchEngagement = engagement;
 
-            float throttle = Mathf.Clamp01(inp.throttle);
+            // Pedal progresivo, como en un coche real: la primera parte del recorrido ya da bastante par
+            float throttle = 1f - Mathf.Pow(1f - Mathf.Clamp01(inp.throttle), 1.6f);
             float rpm = engineW / RpmToRad;
             float engineT;
             if (EngineOn)
@@ -256,12 +260,26 @@ namespace TaxiDriver
             }
             else engineT = -EngineDrag(rpm) * 3f; // motor apagado: compresión de los cilindros
 
-            // Embrague: si puede transmitir el par necesario para igualar velocidades, queda acoplado y el motor gira
-            // con las ruedas; si no, patina transmitiendo su capacidad máxima. Resolverlo así es estable (no vibra).
             float clutchTorque = 0f;
             float cap = spec.clutchCapacity * engagement;
-            if (cap > 0.5f)
+            bool converter = spec.automatic && EngineOn && Gear != 0 && engagement <= 0f && Mode != AutoMode.P && Mode != AutoMode.N;
+            if (converter)
             {
+                // Convertidor de par: el motor arrastra el aceite (par ∝ velocidad²) y, parado el coche,
+                // multiplica el par hasta x2. Así el coche se arrastra en D al ralentí y sale con fuerza al pisar.
+                const float StallRpm = 2400f;
+                float k = spec.torqueCurve.Evaluate(StallRpm) / Mathf.Pow(StallRpm * RpmToRad, 2f);
+                float tw = coupledW;
+                float impeller = k * (engineW * engineW - tw * Mathf.Abs(tw));
+                float sr = engineW > 1f ? Mathf.Clamp01(tw / engineW) : 0f;
+                float ratioTq = impeller > 0f ? Mathf.Lerp(2f, 1f, Mathf.Clamp01(sr / 0.85f)) : 1f;
+                engineW += (engineT - impeller) / spec.engineInertia * dt;
+                clutchTorque = impeller * ratioTq;
+            }
+            else if (cap > 0.5f)
+            {
+                // Embrague: si puede transmitir el par necesario para igualar velocidades, queda acoplado y el motor gira
+                // con las ruedas; si no, patina transmitiendo su capacidad máxima. Resolverlo así es estable (no vibra).
                 float needed = engineT - spec.engineInertia * (coupledW - engineW) / dt;
                 if (Mathf.Abs(needed) <= cap)
                 {
@@ -344,7 +362,30 @@ namespace TaxiDriver
                 StabilityControl(fwd, speed, dt);
                 // Un poco de carga aerodinámica para que no flote a velocidad
                 body.AddForce(-transform.up * speed * speed * 1.2f);
+                BodyMotion(dt);
             }
+        }
+
+        /// <summary>
+        /// Balanceo de la carrocería sobre la suspensión (solo visual): se hunde de morro al frenar, se agacha al
+        /// acelerar y se inclina hacia fuera en las curvas, como un coche real. La física sigue estable.
+        /// </summary>
+        void BodyMotion(float dt)
+        {
+            if (bodyVisual == null) return;
+            var lv = transform.InverseTransformDirection(body.GetVelocity());
+            var a = (lv - lastLocalVel) / dt;
+            lastLocalVel = lv;
+            // aceleración lateral real = derivada + término centrípeto (yaw · velocidad)
+            a.x += body.angularVelocity.y * lv.z;
+            bodyAccel = Vector3.Lerp(bodyAccel, a, dt * 8f);
+            float targetRoll = Mathf.Clamp(bodyAccel.x * 0.45f, -4.5f, 4.5f);
+            float targetPitch = Mathf.Clamp(-bodyAccel.z * 0.28f, -2.5f, 3f);
+            // muelle amortiguado (un pequeño rebote al soltar el freno)
+            bodyRollV += ((targetRoll - bodyRoll) * 90f - bodyRollV * 13f) * dt;
+            bodyPitchV += ((targetPitch - bodyPitch) * 110f - bodyPitchV * 14f) * dt;
+            bodyRoll += bodyRollV * dt; bodyPitch += bodyPitchV * dt;
+            bodyVisual.localRotation = Quaternion.Euler(bodyPitch, 0f, bodyRoll);
         }
 
         /// <summary>

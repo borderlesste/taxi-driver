@@ -49,9 +49,93 @@ namespace TaxiDriver
             throttle = Mathf.MoveTowards(throttle, tThr, (tThr > throttle ? 2.2f : 4f) * dt);
             brake = Mathf.MoveTowards(brake, tBrk, (tBrk > brake ? 3f : 5f) * dt);
             // soltar el embrague poco a poco, como en la realidad
-            clutch = Mathf.MoveTowards(clutch, tClu, (tClu > clutch ? 6f : 1.1f) * dt);
+            clutch = Mathf.MoveTowards(clutch, tClu, (tClu > clutch ? 6f : 0.75f) * dt);
 
             vehicle.input = new DriveInput { steer = steer, throttle = throttle, brake = brake, clutch = clutch, handbrake = kHand || TouchControls.handbrake };
+            if (test != null) RunTest();
+            if (telemetry) Telemetry();
+        }
+
+        // ---------- Pruebas automáticas en el teléfono ----------
+        // Si existe <persistentDataPath>/autotest.txt, se ejecuta como guion de conducción y se borra.
+        // Líneas: "<segundos> <orden> [valor]"; órdenes: throttle, brake, steer, clutch (0..1), shift (+1/-1),
+        // start, mode (P/R/N/D). Los valores se mantienen hasta la siguiente orden.
+        // Si existe <persistentDataPath>/telemetry, se escribe el estado en logcat (etiqueta TDTEL).
+        System.Collections.Generic.List<string[]> test;
+        int testIdx;
+        float testT, telT;
+        bool telemetry;
+        DriveInput testInput;
+
+        void Start()
+        {
+            try
+            {
+                string dir = Application.persistentDataPath;
+                telemetry = System.IO.File.Exists(System.IO.Path.Combine(dir, "telemetry"));
+                string f = System.IO.Path.Combine(dir, "autotest.txt");
+                if (System.IO.File.Exists(f))
+                {
+                    test = new System.Collections.Generic.List<string[]>();
+                    foreach (var line in System.IO.File.ReadAllLines(f))
+                    {
+                        var p = line.Trim().Split(new[] { ' ', '\t' }, System.StringSplitOptions.RemoveEmptyEntries);
+                        if (p.Length >= 2 && !p[0].StartsWith("#")) test.Add(p);
+                    }
+                    System.IO.File.Delete(f);
+                    telemetry = true;
+                    Debug.Log("TDTEL test loaded " + test.Count + " steps");
+                }
+            }
+            catch (System.Exception e) { Debug.LogWarning("TDTEL " + e.Message); }
+        }
+
+        static float F(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
+
+        void RunTest()
+        {
+            testT += Time.deltaTime;
+            while (testIdx < test.Count && F(test[testIdx][0]) <= testT)
+            {
+                var p = test[testIdx++];
+                string v = p.Length > 2 ? p[2] : "";
+                switch (p[1])
+                {
+                    case "throttle": testInput.throttle = F(v); break;
+                    case "brake": testInput.brake = F(v); break;
+                    case "steer": testInput.steer = F(v); break;
+                    case "clutch": testInput.clutch = F(v); break;
+                    case "start": vehicle.TryStartEngine(); break;
+                    case "shift": vehicle.input = testInput; vehicle.ShiftManual((int)F(v)); break;
+                    case "mode": vehicle.SetAutoMode((AutoMode)System.Enum.Parse(typeof(AutoMode), v)); break;
+                    case "end": test = null; return;
+                }
+                Debug.Log("TDTEL step t=" + testT.ToString("F2") + " " + string.Join(" ", p));
+            }
+            vehicle.input = testInput;
+        }
+
+        void Telemetry()
+        {
+            telT += Time.deltaTime;
+            if (telT < 0.25f) return;
+            telT = 0f;
+            var v = vehicle;
+            var rb = v.body;
+            var vel = rb.GetVelocity();
+            float lat = Vector3.Dot(vel, v.transform.right);
+            float yaw = Vector3.Dot(rb.angularVelocity, v.transform.up);
+            var e = v.transform.eulerAngles;
+            string slips = "";
+            foreach (var w in v.wheels)
+            {
+                if (w.GetGroundHit(out var h)) slips += h.forwardSlip.ToString("F2") + "/" + h.sidewaysSlip.ToString("F2") + " ";
+                else slips += "air ";
+            }
+            Debug.Log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "TDTEL kmh={0:F1} fwd={1:F2} lat={2:F2} yaw={3:F2} rpm={4:F0} gear={5} on={6} clu={7:F2} thr={8:F2} brk={9:F2} steerIn={10:F2} steerDeg={11:F1} pitch={12:F1} roll={13:F1} y={14:F2} slips={15}",
+                v.SpeedKmh, v.ForwardSpeed, lat, yaw, v.Rpm, v.Gear, v.EngineOn, v.ClutchEngagement, v.input.throttle, v.input.brake, v.input.steer, v.SteerAngle,
+                Mathf.DeltaAngle(0, e.x), Mathf.DeltaAngle(0, e.z), v.transform.position.y, slips));
         }
 
         public void CalibrateTilt() => tiltZero = RawTilt();

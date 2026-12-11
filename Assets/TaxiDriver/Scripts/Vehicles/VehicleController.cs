@@ -242,7 +242,7 @@ namespace TaxiDriver
                 float rpm = engineW / RpmToRad;
                 // Ralentí: la centralita abre gas para mantener el ralentí
                 float idleAssist = Mathf.Clamp01((spec.idleRpm - rpm) / 250f + 0.12f) * (rpm < spec.idleRpm * 1.15f ? 1f : 0f);
-                float effThrottle = Mathf.Max(throttle, idleAssist * 0.45f);
+                float effThrottle = Mathf.Max(throttle, idleAssist * 0.6f);   // anticalado: la centralita sostiene el ralentí al soltar el embrague
                 if (rpm > spec.maxRpm) effThrottle = 0f; // corte de inyección
                 float engineT = spec.torqueCurve.Evaluate(rpm) * effThrottle - (spec.engineFriction + rpm * spec.engineFriction * 0.00035f);
 

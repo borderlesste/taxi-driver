@@ -59,6 +59,9 @@ namespace TaxiDriver
         public event Action OnShift;
 
         float engineW;            // rad/s
+        float wheelRpmF;
+        // Rozamiento interno del motor: se opone al giro y es nulo con el motor parado
+        float EngineDrag(float rpm) => (spec.engineFriction + Mathf.Abs(rpm) * spec.engineFriction * 0.00035f) * Mathf.Clamp(engineW / 5f, -1f, 1f);
         float wheelbase = 2.6f;
         float[] abs;              // factor de ABS por rueda (1 = freno completo)
         const float MaxLateralAccel = 8.0f;   // m/s², agarre de un neumático de calle en asfalto seco
@@ -195,11 +198,14 @@ namespace TaxiDriver
             float targetSteer = inp.steer * maxSteer;
             SteerAngle = Mathf.MoveTowards(SteerAngle, targetSteer, (spec.isBike ? 120f : 160f) * dt);
 
-            // Ruedas: velocidad media de las motrices
+            // Ruedas: velocidad media de las motrices, filtrada (la de un solo paso de física es muy ruidosa
+            // y, acoplada al motor, hacía vibrar las ruedas)
             float wheelRpm = 0; int driven = 0;
             for (int i = 0; i < wheels.Length; i++)
                 if (driveWheel[i]) { wheelRpm += wheels[i].rpm; driven++; }
             if (driven > 0) wheelRpm /= driven;
+            wheelRpmF = Mathf.Lerp(wheelRpmF, wheelRpm, 0.35f);
+            wheelRpm = wheelRpmF;
 
             // Caja automática: cambios según rpm y acelerador
             if (spec.automatic && EngineOn && Mode == AutoMode.D)
@@ -229,50 +235,59 @@ namespace TaxiDriver
             }
             else
             {
-                engagement = 1f - Mathf.Clamp01(inp.clutch);
-                engagement = engagement * engagement; // punto de fricción progresivo
+                // Pedal: arriba (suelto) = 1. Punto de fricción entre el 25 % y el 80 % del recorrido, como un coche real
+                float pedalUp = 1f - Mathf.Clamp01(inp.clutch);
+                engagement = Mathf.Clamp01((pedalUp - 0.25f) / 0.55f);
+                engagement = engagement * engagement * (3f - 2f * engagement);
             }
             if (Gear == 0 || !EngineOn && spec.automatic) engagement = 0f;
             ClutchEngagement = engagement;
 
             float throttle = Mathf.Clamp01(inp.throttle);
-            float clutchTorque = 0f;
+            float rpm = engineW / RpmToRad;
+            float engineT;
             if (EngineOn)
             {
-                float rpm = engineW / RpmToRad;
-                // Ralentí: la centralita abre gas para mantener el ralentí
-                float idleAssist = Mathf.Clamp01((spec.idleRpm - rpm) / 250f + 0.12f) * (rpm < spec.idleRpm * 1.15f ? 1f : 0f);
-                float effThrottle = Mathf.Max(throttle, idleAssist * 0.6f);   // anticalado: la centralita sostiene el ralentí al soltar el embrague
+                // Ralentí y anticalado: la centralita abre gas cuando las rpm caen por debajo del ralentí
+                float gov = rpm < spec.idleRpm * 1.1f ? Mathf.Clamp01((spec.idleRpm - rpm) / 300f + 0.12f) * 0.85f : 0f;
+                float effThrottle = Mathf.Max(throttle, gov);
                 if (rpm > spec.maxRpm) effThrottle = 0f; // corte de inyección
-                float engineT = spec.torqueCurve.Evaluate(rpm) * effThrottle - (spec.engineFriction + rpm * spec.engineFriction * 0.00035f);
+                engineT = spec.torqueCurve.Evaluate(rpm) * effThrottle - EngineDrag(rpm);
+            }
+            else engineT = -EngineDrag(rpm) * 3f; // motor apagado: compresión de los cilindros
 
-                // Embrague con deslizamiento, limitado para no oscilar
-                float slip = engineW - coupledW;
-                float cap = spec.clutchCapacity * engagement;
-                float equalize = Mathf.Abs(slip) * spec.engineInertia / dt * 0.5f;
-                clutchTorque = Mathf.Sign(slip) * Mathf.Min(cap, equalize + Mathf.Abs(engineT) * engagement);
-                if (engagement <= 0.001f) clutchTorque = 0f;
+            // Embrague: si puede transmitir el par necesario para igualar velocidades, queda acoplado y el motor gira
+            // con las ruedas; si no, patina transmitiendo su capacidad máxima. Resolverlo así es estable (no vibra).
+            float clutchTorque = 0f;
+            float cap = spec.clutchCapacity * engagement;
+            if (cap > 0.5f)
+            {
+                float needed = engineT - spec.engineInertia * (coupledW - engineW) / dt;
+                if (Mathf.Abs(needed) <= cap)
+                {
+                    engineW = coupledW;
+                    clutchTorque = engineT;   // acoplado: pasa el par neto del motor (freno motor incluido)
+                }
+                else
+                {
+                    clutchTorque = Mathf.Sign(engineW - coupledW == 0f ? needed : engineW - coupledW) * cap;
+                    engineW += (engineT - clutchTorque) / spec.engineInertia * dt;
+                }
+            }
+            else engineW += engineT / spec.engineInertia * dt;
 
-                engineW += (engineT - clutchTorque) / spec.engineInertia * dt;
-                engineW = Mathf.Max(engineW, 0f);
-                if (engagement > 0.98f) engineW = Mathf.Lerp(engineW, Mathf.Max(coupledW, 0f), 0.5f);
-
+            if (EngineOn)
+            {
                 // La caja automática nunca cala
                 if (spec.automatic) engineW = Mathf.Max(engineW, spec.idleRpm * 0.6f * RpmToRad);
-                // Calado: rpm demasiado bajas con marcha metida
-                if (engineW / RpmToRad < spec.idleRpm * 0.38f)
+                if (engineW / RpmToRad < spec.idleRpm * 0.35f)
                 {
                     EngineOn = false;
-                    engineW = 0f;
                     if (!spec.automatic) OnStall?.Invoke();
                 }
             }
-            else
-            {
-                engineW = Mathf.MoveTowards(engineW, 0f, 4000f * RpmToRad * dt);
-                // Motor apagado con marcha metida actúa como freno
-                if (Gear != 0 && engagement > 0.5f && !spec.automatic) clutchTorque = -Mathf.Clamp(coupledW * 2f, -spec.clutchCapacity, spec.clutchCapacity) * engagement;
-            }
+            if (!EngineOn && cap <= 0.5f) engineW = Mathf.MoveTowards(engineW, 0f, 3000f * RpmToRad * dt);
+            engineW = Mathf.Max(engineW, 0f);
             Rpm = engineW / RpmToRad;
 
             float wheelTorque = clutchTorque * totalRatio * spec.drivetrainEfficiency;

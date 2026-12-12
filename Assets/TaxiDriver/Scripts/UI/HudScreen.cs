@@ -97,26 +97,26 @@ namespace TaxiDriver
                 root.Add(cal);
             }
 
-            // --- abajo, entre el volante y los pedales: intermitentes, velocímetro, marcha, llave
+            // Indicadores compactos para dejar la carrocería y la calzada a la vista.
             // Se ancla al hueco libre (no al centro de la pantalla) para no montarse sobre los pedales.
             const float leftEdge = 26 + 150 + 8;                     // volante
-            const float rightEdge = PedalsRight + PedalsWidth + 8;   // grupo de pedales
+            float rightEdge = PedalsRight + PedalsWidth + 8 - (veh.spec.automatic ? ClutchW + PedalGap : 0);
             var bc = new VisualElement().Absolute(leftEdge, null, rightEdge, 14);
             bc.style.alignItems = Align.Center; bc.pickingMode = PickingMode.Ignore;
             var cluster = HRow(8);
             cluster.style.alignItems = Align.FlexEnd;
             leftInd = IconButton("arrow_left", 44, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(-1));
             rightInd = IconButton("arrow_right", 44, Theme.HudBg, Theme.TextDim, () => veh.SetIndicator(1));
-            var speedo = Column(2).Pad(8, 12).Radius(16).Bg(new Color(0.055f, 0.067f, 0.086f, 0.9f)).Center();
+            var speedo = Column(1).Pad(6, 10).Radius(14).Bg(new Color(0.055f, 0.067f, 0.086f, 0.9f)).Center();
             speedo.style.minWidth = 112;
             var sp = HRow(4); sp.style.alignItems = Align.FlexEnd;
-            speedLbl = Text("0", 34, Theme.Text, Weight.Bold);
-            sp.Kids(speedLbl, Text(L("hud.kmh"), 12, Theme.TextDim).Margin(0, 0, 6, 0));
-            gearLbl = Text("P", 14, Theme.Accent, Weight.Bold);
+            speedLbl = Text("0", 28, Theme.Text, Weight.Bold);
+            gearLbl = Text("P", 16, Theme.Accent, Weight.Bold).Margin(0, 0, 4, 4);
+            sp.Kids(speedLbl, Text(L("hud.kmh"), 11, Theme.TextDim).Margin(0, 0, 5, 0), gearLbl);
             var rpm = new VisualElement().Size(100, 4).Radius(2).Bg(Theme.Surface2);
             rpmFill = new VisualElement().Pct(0, 100).Radius(2).Bg(Theme.Good);
             rpm.Add(rpmFill);
-            speedo.Kids(sp, gearLbl, rpm);
+            speedo.Kids(sp, rpm);
             cluster.Kids(leftInd, speedo, rightInd);
             keyBtn = HRow(8).Pad(0, 16).Size(null, 42).Radius(21).Bg(Theme.Accent).Margin(6, 0, 0, 0);
             keyBtn.Kids(Icon("key", 18, Theme.AccentDark), Text(L("hud.start_engine"), 14, Theme.AccentDark, Weight.Bold));

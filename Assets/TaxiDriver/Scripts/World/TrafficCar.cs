@@ -47,15 +47,16 @@ namespace TaxiDriver
             if (car.wheels == null) VehicleFactory.BuildProceduralCarVisual(go.transform, paint, lights, out car.wheels);
             var col = go.AddComponent<BoxCollider>();
             col.center = new Vector3(0, 0.85f, 0); col.size = new Vector3(1.8f, 1.3f, 4.3f);
-            car.rb = go.AddComponent<Rigidbody>();
-            car.rb.isKinematic = true;
-            car.rb.interpolation = RigidbodyInterpolation.Interpolate;
             car.blinkPhase = Random.value;
             car.cruise = Random.Range(0.82f, 0.98f);
             var lanes = CityLayout.LanesBetween(a, b);
             car.lane = Random.Range(0, lanes.Length);
             car.from = a; car.to = b;
             car.PlanLeg(true, t);
+            // Crear el cuerpo en su punto de salida, sin interpolar desde el origen.
+            car.rb = go.AddComponent<Rigidbody>();
+            car.rb.isKinematic = true;
+            car.rb.interpolation = RigidbodyInterpolation.Interpolate;
             return car;
         }
 

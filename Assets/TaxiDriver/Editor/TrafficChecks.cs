@@ -5,11 +5,12 @@ using UnityEngine;
 
 namespace TaxiDriver.EditorTools
 {
-    /// <summary>Comprobaciones deterministas sin escena ni reloj del editor.</summary>
+    /// <summary>Comprobaciones deterministas sin depender de una escena guardada ni del reloj del editor.</summary>
     public static class TrafficChecks
     {
         public static void Run()
         {
+            CheckSpawnPose();
             CheckFreeDrive();
             CheckStops();
             var node = new Vector2Int(4, 2);
@@ -67,6 +68,31 @@ namespace TaxiDriver.EditorTools
                 Check(speed < 0.01f && distance < gap + 0.02f, "aproximación a cola");
             }
             Debug.Log("TrafficChecks OK");
+        }
+
+        static void CheckSpawnPose()
+        {
+            // El modelo se mide apuntando a +Z, pero el primer tramo de la avenida va a +X.
+            // Comprobar ambos estados antes del primer paso de física, con interpolación.
+            var go = new GameObject("Prueba temporal de salida");
+            try
+            {
+                var rb = go.AddComponent<Rigidbody>();
+                rb.interpolation = RigidbodyInterpolation.Interpolate;
+                var vehicle = go.AddComponent<VehicleController>();
+                vehicle.body = rb;
+                vehicle.wheels = Array.Empty<WheelCollider>();
+                var route = LessonCatalog.FreeDrive.route;
+                var start = CityLayout.LanePoint(route[0], route[1], 16f);
+                foreach (var dir in new[] { CityLayout.Dir(route[0], route[1]), Vector3.back, Vector3.left, Vector3.forward })
+                {
+                    vehicle.Teleport(start, Quaternion.LookRotation(dir));
+                    Check(Vector3.Dot(go.transform.forward, dir) > 0.9999f &&
+                        Vector3.Dot(rb.rotation * Vector3.forward, dir) > 0.9999f, "orientación de salida");
+                    Check(Vector3.Distance(rb.position, start) < 0.001f, "posición de salida");
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
         }
 
         static void CheckFreeDrive()

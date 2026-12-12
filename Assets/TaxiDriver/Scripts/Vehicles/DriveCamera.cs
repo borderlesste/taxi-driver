@@ -142,7 +142,7 @@ namespace TaxiDriver
                     dist += Mathf.Clamp(speed / 60f, 0, 1.5f);
                     var dir = lookBack ? -fwd : fwd;
                     var p = t.position - dir * dist + Vector3.up * h;
-                    var look = t.position + Quaternion.AngleAxis(lookBack ? 0f : gazeYaw, Vector3.up) * dir * 3f + Vector3.up * 0.9f;
+                    var look = t.position + Quaternion.AngleAxis(lookBack ? 0f : gazeYaw, Vector3.up) * dir * 3f + Vector3.up * (bike ? 0.9f : 0.64f);
                     return (p, Quaternion.LookRotation(look - p, Vector3.up));
                 }
             }

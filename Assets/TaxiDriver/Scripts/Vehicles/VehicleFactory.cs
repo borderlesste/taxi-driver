@@ -40,8 +40,10 @@ namespace TaxiDriver
             if (kind == VehicleKind.Motorcycle) BuildMoto(root.transform, vc, lights, spec);
             else if (!BuildGltfCar(root.transform, vc, lights, spec, TaxiYellow)) BuildProceduralCarPhysics(root.transform, vc, lights, spec, TaxiYellow);
 
-            root.transform.rotation = rot;
             vc.Init(kind, spec);
+            // Al activar la interpolación, PhysX puede restaurar la orientación de montaje
+            // (+Z) en el primer paso. Sincronizar el cuerpo físico y la vista antes de salir.
+            vc.Teleport(pos, rot);
             root.AddComponent<EngineAudio>().vehicle = vc;
             return vc;
         }
@@ -69,12 +71,8 @@ namespace TaxiDriver
                 return null;
             }
 
-            // Ocultar logotipos de terceros
-            foreach (var nm in new[] { "License Plate", "InteriorSteeringEmblem" })
-            {
-                var t = FindDeep(model.transform, nm);
-                if (t != null) t.gameObject.SetActive(false);
-            }
+            var emblem = FindDeep(model.transform, "InteriorSteeringEmblem");
+            if (emblem != null) emblem.gameObject.SetActive(false);
 
             // Car Concept lleva las ruedas giradas para la presentación del modelo.
             // Sus ejes locales son X y el centro de cada neumático es el origen del nodo.
@@ -96,6 +94,21 @@ namespace TaxiDriver
             if (length > 0.1f && (length < 3.5f || length > 5.5f)) holder.localScale *= 4.3f / length;
             b = BoundsOf(model.transform);
             holder.position += new Vector3(root.position.x - b.center.x, root.position.y - b.min.y, root.position.z - b.center.z);
+
+            var plate = FindDeep(model.transform, "License Plate");
+            if (plate != null)
+            {
+                var mount = BoundsOf(plate);
+                plate.gameObject.SetActive(false);
+                if (lights.traffic == null && mount.size.x > 0.1f)
+                {
+                    var tag = MeshBuilder.Primitive(PrimitiveType.Quad, "Matrícula", holder, Vector3.zero,
+                        new Vector3(0.43f, 0.134f, 1f) / holder.localScale.x,
+                        MaterialFactory.Lit(Color.white, 0.35f, 0f, ProceduralTextures.PracticePlate()));
+                    tag.transform.SetPositionAndRotation(new Vector3(mount.center.x, mount.center.y, mount.min.z - 0.004f), root.rotation);
+                    tag.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+            }
 
             // Pintura, cristales y luces.
             // Todos los materiales del glTF se sustituyen por materiales URP propios: los shaders de glTFast

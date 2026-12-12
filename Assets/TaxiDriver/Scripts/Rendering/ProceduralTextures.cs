@@ -232,6 +232,24 @@ namespace TaxiDriver
             return t;
         }
 
+        public static Texture2D PracticePlate()
+        {
+            if (cache.TryGetValue("plate", out var t)) return t;
+            const int width = 128, height = 40;
+            var px = new Color32[width * height];
+            var dark = new Color32(25, 33, 41, 255);
+            FillRect(px, width, 0, 0, width, height, dark);
+            FillRect(px, width, 3, 3, width - 3, height - 3, new Color32(236, 235, 222, 255));
+            FillRect(px, width, 3, 3, 15, height - 3, new Color32(25, 64, 131, 255));
+            DrawText(px, width, "TP 725", 70, height / 2, 4, dark);
+            t = New(width, height);
+            t.wrapMode = TextureWrapMode.Clamp;
+            t.SetPixels32(px);
+            t.Apply(true, true);
+            cache["plate"] = t;
+            return t;
+        }
+
         // ---------- Señales de tráfico ----------
 
         /// <summary>Textura de una señal (círculo de prohibición, triángulo de peligro, octógono de pare, etc.).</summary>

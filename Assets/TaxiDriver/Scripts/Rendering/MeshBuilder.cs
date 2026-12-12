@@ -152,13 +152,13 @@ namespace TaxiDriver
             }
         }
 
-        public Mesh Build(string name = "mesh")
+        public Mesh Build(string name = "mesh", bool tangents = true)
         {
             var m = new Mesh { name = name };
             if (v.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(t, 0);
             m.RecalculateBounds();
-            m.RecalculateTangents();
+            if (tangents) m.RecalculateTangents();
             return m;
         }
 

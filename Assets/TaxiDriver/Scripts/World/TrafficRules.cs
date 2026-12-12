@@ -37,6 +37,67 @@ namespace TaxiDriver
 
         public static float StopLineDistance(Vector2Int node, Vector3 dir) => CityLayout.HalfAlong(node, dir) + 4f;
 
+        public enum LineFault { None, RedLight, StopSign }
+
+        /// <summary>Evalúa el semáforo o PARE una sola vez, al cruzar la raya con el frente del vehículo.</summary>
+        public sealed class SignalPass
+        {
+            Vector3 lastFront;
+            Vector3 stoppedFor;
+            float lastTime;
+            bool crossed;
+
+            public SignalPass(Vector3 front, float elapsed)
+            {
+                lastFront = front;
+                lastTime = elapsed;
+            }
+
+            public LineFault Check(Vector3 front, float elapsed, float kmh)
+            {
+                var previous = lastFront;
+                float start = lastTime;
+                lastFront = front;
+                lastTime = elapsed;
+                // Rearmar al alejarse de la línea. La suspensión puede oscilar sobre la raya.
+                if (!CityLayout.TryGetNodeAt(front, out var node, 6.5f) || CityLayout.Control(node) == NodeControl.Roundabout)
+                {
+                    crossed = false;
+                    stoppedFor = Vector3.zero;
+                    return LineFault.None;
+                }
+                if (crossed) return LineFault.None;
+                // El brazo del cruce identifica la dirección incluso estando detenido.
+                var center = CityLayout.NodePos(node);
+                var rel = previous - center;
+                var half = CityLayout.NodeHalf(node);
+                var dir = Mathf.Abs(rel.x) - half.x > Mathf.Abs(rel.z) - half.y
+                    ? Vector3.left * Mathf.Sign(rel.x) : Vector3.back * Mathf.Sign(rel.z);
+                if (!CityLayout.InGrid(node - new Vector2Int((int)dir.x, (int)dir.z))) return LineFault.None;
+                var line = center - dir * StopLineDistance(node, dir);
+                float before = Vector3.Dot(previous - line, dir);
+                float after = Vector3.Dot(front - line, dir);
+                var right = CityLayout.Right(dir);
+                float width = CityLayout.HalfAlong(node, right);
+                bool stop = CityLayout.Control(node) == NodeControl.AllWayStop;
+                if (stop && after <= 0f)
+                {
+                    // Detención cerca de la raya, sin exigir una espera cronometrada.
+                    float side = Vector3.Dot(front - line, right);
+                    if (after < -2f || side < 0f || side > width) stoppedFor = Vector3.zero;
+                    else if (kmh <= 0.4f) stoppedFor = dir;
+                }
+                if (before > 0f || after <= 0f) return LineFault.None;
+                float fraction = -before / (after - before);
+                float lateral = Vector3.Dot(Vector3.Lerp(previous, front, fraction) - line, right);
+                if (lateral < 0f || lateral > width) return LineFault.None;
+                crossed = true;
+                if (stop) return stoppedFor == dir ? LineFault.None : LineFault.StopSign;
+                float crossingTime = Mathf.Lerp(start, elapsed, fraction);
+                return LightAt(Phase(node, dir, crossingTime)) == LightState.Red ? LineFault.RedLight : LineFault.None;
+            }
+        }
+
         // Unidades SI. Frenada de servicio para llegar a una curva o detenerse
         // sin esperar a estar encima del obstáculo. v² = vf² + 2ad.
         public const float ServiceBrake = 2.8f;

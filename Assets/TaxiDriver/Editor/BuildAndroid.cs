@@ -79,18 +79,22 @@ namespace TaxiDriver.EditorTools
             string name = Arg("-tdVersionName");
             if (!string.IsNullOrEmpty(name)) PlayerSettings.bundleVersion = name;
 
-            string dir = Arg("-tdSigningDir");
-            if (HasArg("-tdSigningDir") || HasArg("-tdKeystore"))
+            bool fromDirectory = HasArg("-tdSigningDir");
+            bool legacy = HasArg("-tdKeystore") || HasArg("-tdKeystorePass") ||
+                          HasArg("-tdKeyAlias") || HasArg("-tdKeyAliasPass");
+            if (fromDirectory || legacy)
             {
-                if (HasArg("-tdSigningDir") && string.IsNullOrWhiteSpace(dir))
-                    throw new InvalidOperationException("Falta el directorio de firma.");
+                if (fromDirectory && legacy)
+                    throw new InvalidOperationException("Elige un único método de firma.");
+                string dir = fromDirectory ? SigningArg("-tdSigningDir") : null;
                 // Compatibilidad con el método local anterior. CI usa exclusivamente los archivos efímeros.
-                string ks = dir == null ? Arg("-tdKeystore") : Path.Combine(dir, "upload.keystore");
-                string Read(string file, string legacy) => dir == null ? Arg(legacy) : File.ReadAllText(Path.Combine(dir, file));
+                string ks = dir == null ? SigningArg("-tdKeystore") : Path.Combine(dir, "upload.keystore");
+                string Read(string file, string flag) => dir == null ? SigningArg(flag) : File.ReadAllText(Path.Combine(dir, file));
                 string storePass = Read("store", "-tdKeystorePass");
                 string alias = Read("alias", "-tdKeyAlias");
                 string aliasPass = Read("pass", "-tdKeyAliasPass");
-                if (!File.Exists(ks) || string.IsNullOrEmpty(storePass) || string.IsNullOrEmpty(alias) || string.IsNullOrEmpty(aliasPass))
+                if (!File.Exists(ks) || new FileInfo(ks).Length == 0 || string.IsNullOrEmpty(storePass) ||
+                    string.IsNullOrWhiteSpace(alias) || string.IsNullOrEmpty(aliasPass))
                     throw new InvalidOperationException("Configuración de firma incompleta. Se cancela la compilación.");
                 PlayerSettings.Android.useCustomKeystore = true;
                 PlayerSettings.Android.keystoreName = Path.GetFullPath(ks);
@@ -107,6 +111,14 @@ namespace TaxiDriver.EditorTools
         }
 
         static bool HasArg(string name) => Array.IndexOf(Environment.GetCommandLineArgs(), name) >= 0;
+
+        static string SigningArg(string name)
+        {
+            string value = Arg(name);
+            if (string.IsNullOrWhiteSpace(value) || value.StartsWith("-", StringComparison.Ordinal))
+                throw new InvalidOperationException("Parámetro de firma incompleto. Usa -tdSigningDir para valores que empiecen por guion.");
+            return value;
+        }
 
         static string Arg(string name)
         {

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace TaxiDriver
@@ -52,18 +53,25 @@ namespace TaxiDriver
             if (lesson.pedestrians)
             {
                 int seed = 1;
-                if (lesson.route != null)
-                    for (int k = 1; k < lesson.route.Length; k++)
-                    {
-                        var n = lesson.route[k];
-                        if (CityLayout.Control(n) == NodeControl.Roundabout) continue;
-                        var d = CityLayout.Dir(lesson.route[k - 1], n);
-                        Pedestrian.Spawn(root, n, d, seed++);
-                        // otro peatón en el acceso opuesto o lateral
-                        var side = new Vector3(d.z, 0, -d.x);
-                        var from = n - new Vector2Int((int)side.x, (int)side.z);
-                        if (CityLayout.InGrid(from)) Pedestrian.Spawn(root, n, side, seed++);
-                    }
+                foreach (var (node, direction) in Crosswalks(lesson.route))
+                    Pedestrian.Spawn(root, node, direction, seed++);
+            }
+        }
+
+        // Una vuelta puede visitar el mismo paso como acceso principal y luego lateral.
+        public static IEnumerable<(Vector2Int node, Vector3 direction)> Crosswalks(Vector2Int[] route)
+        {
+            if (route == null) yield break;
+            var seen = new HashSet<(Vector2Int, Vector3)>();
+            for (int k = 1; k < route.Length; k++)
+            {
+                var node = route[k];
+                if (CityLayout.Control(node) == NodeControl.Roundabout) continue;
+                var dir = CityLayout.Dir(route[k - 1], node);
+                if (seen.Add((node, dir))) yield return (node, dir);
+                var side = CityLayout.Right(dir);
+                var from = node - new Vector2Int((int)side.x, (int)side.z);
+                if (CityLayout.InGrid(from) && seen.Add((node, side))) yield return (node, side);
             }
         }
 

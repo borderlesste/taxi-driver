@@ -89,7 +89,11 @@ namespace TaxiDriver
             {
                 if (kv.Value.Empty) continue;
                 bool shadows = kv.Key != asphalt && kv.Key != wheelPath && kv.Key != gutter && kv.Key != marking && kv.Key != markingYellow && kv.Key != grass && kv.Key != lot;
-                var go = MeshBuilder.MakeObject(kv.Key.name, kv.Value.Build(kv.Key.name), kv.Key, staticRoot, false, shadows);
+                // Solo el asfalto con mapa de normales requiere tangentes. Estos lotes no
+                // intervienen en colisiones ni en la combinación posterior de propsRoot.
+                var mesh = kv.Value.Build(kv.Key.name, kv.Key.IsKeywordEnabled("_NORMALMAP"));
+                mesh.UploadMeshData(true);
+                var go = MeshBuilder.MakeObject(kv.Key.name, mesh, kv.Key, staticRoot, false, shadows);
                 go.isStatic = true;
             }
             batches.Clear();

@@ -71,7 +71,8 @@ namespace TaxiDriver
 
         // estado de reglas
         bool inNode; Vector2Int curNode; Vector3 entryDir;
-        float approachMinSpeed = 999f;
+        TrafficRules.SignalPass signalPass;
+        float frontOffset;
         float speedingTime, wrongWayTime, offroadTime, tailgateTime, roundWrongTime;
         int lastLane = -1;
         readonly HashSet<Pedestrian> yieldedFault = new HashSet<Pedestrian>();
@@ -97,6 +98,10 @@ namespace TaxiDriver
             BuildObjectives(lesson, out spawn, out rot);
             Vehicle = VehicleFactory.CreatePlayer(kind, spawn + Vector3.up * 0.3f, rot);
             Vehicle.transform.SetParent(transform, true);
+            var body = Vehicle.GetComponent<BoxCollider>();
+            frontOffset = body != null ? body.center.z + body.size.z * 0.5f
+                : Vehicle.wheels[0].transform.localPosition.z + Vehicle.wheels[0].radius;
+            signalPass = new TrafficRules.SignalPass(Vehicle.transform.position + Vehicle.transform.forward * frontOffset, 0f);
             Vehicle.OnHit += HandleHit;
             Vehicle.OnStall += () => Fault("penalty.stall", 3, 0f);
             TrafficCar.PlayerVehicle = Vehicle.transform;
@@ -329,28 +334,18 @@ namespace TaxiDriver
 
         void CheckIntersections(Vector3 pos, float kmh)
         {
+            var front = pos + Vehicle.transform.forward * frontOffset;
+            var lineFault = signalPass.Check(front, Time.time - TrafficRules.TimeOffset, kmh);
+            if (lineFault == TrafficRules.LineFault.RedLight) Fault("penalty.red_light", 25, 0f);
+            if (lineFault == TrafficRules.LineFault.StopSign) Fault("penalty.stop_sign", 15, 0f);
             var vel = Vehicle.body.GetVelocity(); vel.y = 0;
             bool inside = CityLayout.TryGetNodeAt(pos, out var node);
-            if (!inNode)
-            {
-                // en el acceso a un cruce: velocidad mínima (para el PARE)
-                if (CityLayout.TryGetNodeAt(pos, out var near, 13f)) approachMinSpeed = Mathf.Min(approachMinSpeed, kmh);
-                else approachMinSpeed = 999f;
-            }
             if (inside && !inNode && vel.magnitude > 0.5f)
             {
                 inNode = true; curNode = node;
                 entryDir = Dominant(vel);
                 var ctl = CityLayout.Control(node);
-                if (ctl == NodeControl.TrafficLight)
-                {
-                    if (TrafficRules.LightFor(node, entryDir) == LightState.Red) Fault("penalty.red_light", 25, 0f);
-                }
-                else if (ctl == NodeControl.AllWayStop)
-                {
-                    if (approachMinSpeed > 3f) Fault("penalty.stop_sign", 15, 0f);
-                }
-                else if (ctl == NodeControl.Roundabout)
+                if (ctl == NodeControl.Roundabout)
                 {
                     if (CarCirculatingNear(node, pos)) Fault("penalty.roundabout_yield", 10, 0f);
                 }
@@ -359,7 +354,6 @@ namespace TaxiDriver
             else if (inNode && !inside)
             {
                 inNode = false;
-                approachMinSpeed = 999f;
                 var exitDir = Dominant(vel);
                 if (CityLayout.Control(curNode) != NodeControl.Roundabout)
                 {

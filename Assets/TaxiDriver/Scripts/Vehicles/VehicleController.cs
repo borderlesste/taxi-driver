@@ -65,6 +65,7 @@ namespace TaxiDriver
         // Rozamiento interno del motor: se opone al giro y es nulo con el motor parado
         float EngineDrag(float rpm) => (spec.engineFriction + Mathf.Abs(rpm) * spec.engineFriction * 0.00035f) * Mathf.Clamp(engineW / 5f, -1f, 1f);
         float wheelbase = 2.6f;
+        float finalDrive;         // grupo final ajustado al tamaño real de las ruedas del modelo
         float[] abs;              // factor de ABS por rueda (1 = freno completo)
         const float MaxLateralAccel = 7.5f;   // m/s², agarre de un neumático de calle en asfalto seco
         float shiftTimer;
@@ -103,6 +104,10 @@ namespace TaxiDriver
                 if (rearWheel[i]) { zr += z; nr++; } else { zf += z; nf++; }
             }
             wheelbase = (nf > 0 && nr > 0) ? Mathf.Max(1.2f, zf / nf - zr / nr) : 2.6f;
+            // El modelo 3D trae ruedas de otro tamaño que el de la ficha: se ajusta el grupo final para que
+            // la velocidad en cada marcha (km/h por cada 1000 rpm) sea la del coche real
+            float realRadius = wheels.Length > 0 && wheels[0] != null ? wheels[0].radius : spec.wheelRadius;
+            finalDrive = spec.finalDrive * Mathf.Clamp(realRadius / Mathf.Max(0.1f, spec.wheelRadius), 0.5f, 2f);
             abs = new float[wheels.Length];
             for (int i = 0; i < abs.Length; i++) abs[i] = 1f;
             Gear = 0;
@@ -217,14 +222,14 @@ namespace TaxiDriver
                 {
                     float up = Mathf.Lerp(2300f, 5600f, inp.throttle);
                     float down = Mathf.Lerp(1150f, 3000f, inp.throttle);
-                    float coupledRpm = Mathf.Abs(wheelRpm * spec.gearRatios[Mathf.Max(0, Gear - 1)] * spec.finalDrive);
+                    float coupledRpm = Mathf.Abs(wheelRpm * spec.gearRatios[Mathf.Max(0, Gear - 1)] * finalDrive);
                     if (coupledRpm > up && Gear < MaxGear) { Gear++; shiftTimer = 0.6f; OnShift?.Invoke(); }
                     else if (coupledRpm < down && Gear > 1) { Gear--; shiftTimer = 0.6f; OnShift?.Invoke(); }
                 }
             }
 
             float ratio = Gear > 0 ? spec.gearRatios[Gear - 1] : Gear < 0 ? -spec.reverseRatio : 0f;
-            float totalRatio = ratio * spec.finalDrive;
+            float totalRatio = ratio * finalDrive;
             float coupledW = wheelRpm * totalRatio * RpmToRad;   // velocidad del motor si el embrague estuviera acoplado
 
             // Embrague: manual por el jugador. La caja automática usa un convertidor de par (más abajo).

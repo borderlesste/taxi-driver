@@ -15,11 +15,11 @@ namespace TaxiDriver
                 var go = new GameObject("Sol");
                 Sun = go.AddComponent<Light>();
                 Sun.type = LightType.Directional;
-                go.transform.rotation = Quaternion.Euler(42f, -35f, 0f);
+                go.transform.rotation = Quaternion.Euler(33f, -35f, 0f);
                 Object.DontDestroyOnLoad(go);
             }
-            Sun.color = new Color(1f, 0.95f, 0.86f);
-            Sun.intensity = 1.35f;
+            Sun.color = new Color(1f, 0.93f, 0.81f);
+            Sun.intensity = 1.52f;
             Sun.shadows = q == GraphicsQuality.Low ? LightShadows.Hard : LightShadows.Soft;
             Sun.shadowStrength = 0.85f;
             Sun.shadowBias = 0.04f; Sun.shadowNormalBias = 0.35f;
@@ -44,9 +44,9 @@ namespace TaxiDriver
             RenderSettings.reflectionIntensity = 0.9f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.68f, 0.74f, 0.82f);
-            RenderSettings.fogStartDistance = q == GraphicsQuality.Low ? 120f : 180f;
-            RenderSettings.fogEndDistance = q == GraphicsQuality.Low ? 420f : 800f;
+            RenderSettings.fogColor = new Color(0.77f, 0.81f, 0.84f);
+            RenderSettings.fogStartDistance = 48f;
+            RenderSettings.fogEndDistance = q == GraphicsQuality.Low ? 360f : 540f;
             DynamicGI.UpdateEnvironment();
 
             QualitySettings.shadowDistance = q == GraphicsQuality.High ? 120f : q == GraphicsQuality.Medium ? 80f : 45f;

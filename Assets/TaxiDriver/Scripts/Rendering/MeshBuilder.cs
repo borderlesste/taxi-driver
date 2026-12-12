@@ -11,6 +11,45 @@ namespace TaxiDriver
         readonly List<Vector2> uv = new List<Vector2>();
         readonly List<int> t = new List<int>();
 
+        // Copia directa para geometría estática, sin asignar una malla nativa intermedia por pieza.
+        public void Append(MeshBuilder source, Vector3 origin, Quaternion rotation)
+        {
+            int offset = v.Count;
+            for (int i = 0; i < source.v.Count; i++)
+            {
+                v.Add(origin + rotation * source.v[i]);
+                n.Add(rotation * source.n[i]);
+                uv.Add(source.uv[i]);
+            }
+            foreach (int index in source.t) t.Add(offset + index);
+        }
+
+        // Volumen irregular con normales suaves, UV continuas y silueta distinta en cada rama.
+        public void LeafCluster(Vector3 center, Vector3 radius, int seed, int sides)
+        {
+            const int bands = 5;
+            int stride = sides + 1;
+            for (int row = 0; row <= bands; row++)
+            {
+                float height = row / (float)bands;
+                float elevation = (height - 0.5f) * Mathf.PI;
+                float radial = Mathf.Cos(elevation);
+                for (int j = 0; j <= sides; j++)
+                {
+                    float a = 2 * Mathf.PI * (j % sides) / sides + row * 0.32f;
+                    var direction = new Vector3(radial * Mathf.Cos(a), Mathf.Sin(elevation), radial * Mathf.Sin(a));
+                    float jitter = row == 0 || row == bands ? 1f : 0.80f + 0.4f * Compat.Hash01(j % sides, row, seed);
+                    int i = v.Count;
+                    v.Add(center + Vector3.Scale(direction, radius) * jitter);
+                    n.Add(direction);
+                    uv.Add(new Vector2(2f * j / sides, height));
+                    if (row == 0 || j == 0) continue;
+                    if (row > 1) { t.Add(i - stride - 1); t.Add(i - 1); t.Add(i - stride); }
+                    if (row < bands) { t.Add(i - stride); t.Add(i - 1); t.Add(i); }
+                }
+            }
+        }
+
         public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 uvA, Vector2 uvC)
         {
             // a-b-c-d en sentido horario visto desde la cara

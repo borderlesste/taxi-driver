@@ -54,8 +54,10 @@ namespace TaxiDriver
             clutch = ClutchPedal(clutch, tClu, dt);
 
             vehicle.input = new DriveInput { steer = steer, throttle = throttle, brake = brake, clutch = clutch, handbrake = kHand || TouchControls.handbrake };
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
             if (test != null) RunTest();
             if (telemetry) Telemetry();
+#endif
         }
 
         /// <summary>Pedal de embrague con botón: baja rápido y sube despacio, más despacio aún en la zona de fricción
@@ -66,7 +68,8 @@ namespace TaxiDriver
             return Mathf.MoveTowards(current, target, rate * dt);
         }
 
-        // ---------- Pruebas automáticas en el teléfono ----------
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // ---------- Pruebas automáticas en compilaciones de desarrollo ----------
         // Si existe <persistentDataPath>/autotest.txt, se ejecuta como guion de conducción y se borra.
         // Líneas: "<segundos> <orden> [valor]"; órdenes: throttle, brake, steer, clutch (0..1), shift (+1/-1),
         // start, mode (P/R/N/D). Los valores se mantienen hasta la siguiente orden.
@@ -98,7 +101,7 @@ namespace TaxiDriver
                     Debug.Log("TDTEL test loaded " + test.Count + " steps");
                 }
             }
-            catch (System.Exception e) { Debug.LogWarning("TDTEL " + e.Message); }
+            catch (System.Exception) { Debug.LogWarning("TDTEL: no se pudo leer la prueba."); }
         }
 
         static float F(string s) => float.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
@@ -122,7 +125,7 @@ namespace TaxiDriver
                     case "mode": vehicle.SetAutoMode((AutoMode)System.Enum.Parse(typeof(AutoMode), v)); break;
                     case "end": test = null; return;
                 }
-                Debug.Log("TDTEL step t=" + testT.ToString("F2") + " " + string.Join(" ", p));
+                Debug.Log("TDTEL step " + testIdx + " t=" + testT.ToString("F2"));
             }
             if (clutchBtn >= 0f) testInput.clutch = ClutchPedal(testInput.clutch, clutchBtn, Time.deltaTime);
             vehicle.input = testInput;
@@ -150,6 +153,8 @@ namespace TaxiDriver
                 v.SpeedKmh, v.ForwardSpeed, lat, yaw, v.Rpm, v.Gear, v.EngineOn, v.ClutchEngagement, v.input.throttle, v.input.brake, v.input.steer, v.SteerAngle,
                 Mathf.DeltaAngle(0, e.x), Mathf.DeltaAngle(0, e.z), v.transform.position.y, slips));
         }
+
+#endif
 
         public void CalibrateTilt() => tiltZero = RawTilt();
 

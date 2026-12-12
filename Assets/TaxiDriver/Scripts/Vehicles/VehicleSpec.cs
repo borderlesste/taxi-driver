@@ -18,7 +18,8 @@ namespace TaxiDriver
         public float drivetrainEfficiency;
         public float clutchCapacity;         // Nm
         public float maxSteerLow, maxSteerHigh; // grados
-        public float maxBrakeTorque, handbrakeTorque;
+        public float brakeDeceleration;      // m/s² solicitados con el pedal a fondo, antes de ABS y agarre
+        public float maxBrakeTorque, handbrakeTorque; // Nm por rueda
         public float dragCoefficient;        // F = k·v²
         public float rollingResistance;      // N
         public bool automatic;
@@ -39,7 +40,7 @@ namespace TaxiDriver
                         engineInertia = 0.025f, engineFriction = 0.8f,
                         gearRatios = new[] { 2.92f, 1.88f, 1.42f, 1.18f, 1.0f }, reverseRatio = 0f, finalDrive = 8.4f,
                         drivetrainEfficiency = 0.9f, clutchCapacity = 40f,
-                        maxSteerLow = 32f, maxSteerHigh = 5f, maxBrakeTorque = 650f, handbrakeTorque = 350f,
+                        maxSteerLow = 32f, maxSteerHigh = 5f, brakeDeceleration = 8.5f, maxBrakeTorque = 650f, handbrakeTorque = 350f,
                         dragCoefficient = 0.32f, rollingResistance = 25f, automatic = false, isBike = true,
                         wheelRadius = 0.30f, wheelMass = 12f, suspensionDistance = 0.14f, spring = 22000f, damper = 2200f
                     };
@@ -53,7 +54,7 @@ namespace TaxiDriver
                         engineInertia = 0.18f, engineFriction = 12f,
                         gearRatios = new[] { 3.6f, 2.15f, 1.45f, 1.08f, 0.85f }, reverseRatio = 3.4f, finalDrive = 3.9f,
                         drivetrainEfficiency = 0.88f, clutchCapacity = 420f,
-                        maxSteerLow = 36f, maxSteerHigh = 9f, maxBrakeTorque = 2200f, handbrakeTorque = 3200f,
+                        maxSteerLow = 36f, maxSteerHigh = 9f, brakeDeceleration = 9.3f, maxBrakeTorque = 2200f, handbrakeTorque = 3200f,
                         dragCoefficient = 0.42f, rollingResistance = 130f, automatic = kind == VehicleKind.CarAutomatic, isBike = false,
                         wheelRadius = 0.33f, wheelMass = 20f, suspensionDistance = 0.18f, spring = 38000f, damper = 4200f
                     };

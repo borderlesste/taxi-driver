@@ -12,27 +12,44 @@ namespace TaxiDriver
         public const float Cycle = 2f * (Green + Amber + AllRed);
         public static float TimeOffset;   // permite reiniciar el ciclo al empezar una lección
 
-        /// <summary>Estado del semáforo para quien entra al cruce moviéndose en 'dir'.</summary>
-        public static LightState LightFor(Vector2Int node, Vector3 dir)
+        // Segundos desde el inicio del verde en este sentido. La fase del eje Z
+        // está desplazada medio ciclo respecto al eje X.
+        public static float Phase(Vector2Int node, Vector3 dir, float elapsed)
         {
-            if (CityLayout.Control(node) != NodeControl.TrafficLight) return LightState.Green;
             bool xAxis = Mathf.Abs(dir.x) > Mathf.Abs(dir.z);
-            float t = Mathf.Repeat(Time.time - TimeOffset + node.x * 4.5f + node.y * 2f, Cycle);
-            // Fase A: eje X verde. Fase B: eje Z verde.
-            if (xAxis)
-            {
-                if (t < Green) return LightState.Green;
-                if (t < Green + Amber) return LightState.Amber;
-                return LightState.Red;
-            }
-            float h = Green + Amber + AllRed;
-            if (t < h) return LightState.Red;
-            if (t < h + Green) return LightState.Green;
-            if (t < h + Green + Amber) return LightState.Amber;
+            return Mathf.Repeat(elapsed + node.x * 4.5f + node.y * 2f - (xAxis ? 0f : Cycle / 2f), Cycle);
+        }
+
+        public static LightState LightAt(float phase)
+        {
+            if (phase < Green) return LightState.Green;
+            if (phase < Green + Amber) return LightState.Amber;
             return LightState.Red;
         }
 
+        /// <summary>Estado del semáforo para quien entra al cruce moviéndose en 'dir'.</summary>
+        public static LightState LightFor(Vector2Int node, Vector3 dir) =>
+            CityLayout.Control(node) == NodeControl.TrafficLight ? LightAt(Phase(node, dir, Time.time - TimeOffset)) : LightState.Green;
+
+        // Dejar salir al último vehículo y reservar tiempo para llegar a la otra acera.
+        public static bool CanCrossAt(float phase, float walkSeconds) =>
+            phase >= Green + Amber + 0.75f && phase + walkSeconds + 0.5f <= Cycle;
+
         public static float StopLineDistance(Vector2Int node, Vector3 dir) => CityLayout.HalfAlong(node, dir) + 4f;
+
+        // Unidades SI. Frenada de servicio para llegar a una curva o detenerse
+        // sin esperar a estar encima del obstáculo. v² = vf² + 2ad.
+        public const float ServiceBrake = 2.8f;
+        public const float StandstillGap = 1.8f;
+        public const float Headway = 1.7f;
+        public static float ApproachSpeed(float distance, float endSpeed) =>
+            Mathf.Sqrt(endSpeed * endSpeed + 2f * ServiceBrake * Mathf.Max(0f, distance));
+
+        public static float FollowingSpeed(float bumperGap, float leaderSpeed)
+        {
+            float usable = Mathf.Max(0f, bumperGap - StandstillGap);
+            return Mathf.Min(usable / Headway, ApproachSpeed(usable, Mathf.Max(0f, leaderSpeed)));
+        }
 
         /// <summary>Ocupación de cruces con PARE: quién llegó primero pasa primero.</summary>
         static readonly Dictionary<Vector2Int, Object> occupant = new Dictionary<Vector2Int, Object>();

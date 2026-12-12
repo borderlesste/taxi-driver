@@ -17,12 +17,14 @@ namespace TaxiDriver
         int wheelPointer = -1;
         string lastInstr, lastLimit;
         int lastScore = -1;
+        Texture2D mapTexture;
 
         public override VisualElement Build()
         {
             run = App.Instance.Runner;
             veh = run.Vehicle;
-            run.OnPenalty += p => { ui.Toast(L(p.key) + " · −" + p.points, Theme.Bad); Sfx.Alert(); };
+            bool free = run.Lesson.kind == LessonKind.FreeDrive;
+            run.OnPenalty += p => { ui.Toast(p.points > 0 ? L(p.key) + " · −" + p.points : L(p.key), Theme.Bad); Sfx.Alert(); };
             veh.OnStall += () => ui.Toast(L("hud.stalled"), Theme.Warn, "key", 3.5f);
 
             var root = new VisualElement().Grow();
@@ -32,8 +34,8 @@ namespace TaxiDriver
             var tl = HRow(10).Absolute(16, 12);
             tl.Kids(IconButton("pause", 44, Theme.HudBg, Theme.Text, () => ui.ShowPause()));
             var pts = Column(0).Pad(6, 12).Radius(12).Bg(Theme.HudBg);
-            lessonLbl = Text(L("hud.lesson", LessonCatalog.NumberFor(run.Lesson, SaveSystem.Vehicle)), 11, Theme.TextDim);
-            pointsLbl = Text("100 pts", 16, Theme.Accent, Weight.Bold);
+            lessonLbl = Text(free ? L("hud.free") : L("hud.lesson", LessonCatalog.NumberFor(run.Lesson, SaveSystem.Vehicle)), 11, Theme.TextDim);
+            pointsLbl = Text(free ? "0:00" : "100 pts", 16, Theme.Accent, Weight.Bold);
             pts.Kids(lessonLbl, pointsLbl);
             tl.Kids(pts);
             root.Add(tl);
@@ -46,6 +48,10 @@ namespace TaxiDriver
                      IconButton("camera", 44, Theme.HudBg, Theme.Text, () => App.Instance.Camera.NextMode(), 22),
                      IconButton("hazard", 44, Theme.HudBg, Theme.Bad, () => veh.ToggleHazard()));
             root.Add(aux);
+            var rear = IconButton("back", 44, Theme.HudBg, Theme.Text, () => { });
+            rear.style.rotate = new Rotate(new Angle(-90, AngleUnit.Degree));
+            Hold(rear, on => App.Instance.Camera.SetLookBack(on));
+            root.Add(rear.Absolute(16, 122));
 
             // --- arriba centro: instrucción
             var tc = new VisualElement().Absolute(0, 12, 0, null);
@@ -68,9 +74,9 @@ namespace TaxiDriver
             var map = new VisualElement().Size(130, 96).Radius(12).Border(1, Theme.Border).Bg(Theme.HudBg);
             map.style.overflow = Overflow.Hidden;
             map.pickingMode = PickingMode.Ignore;
-            var tex = MiniMap.Build(run.RoutePoints);
+            mapTexture = MiniMap.Build(run.RoutePoints);
             mapImg = new VisualElement().Size(MiniMap.W, MiniMap.H).Absolute(0, 0);
-            mapImg.style.backgroundImage = new StyleBackground(tex);
+            mapImg.style.backgroundImage = new StyleBackground(mapTexture);
             mapImg.pickingMode = PickingMode.Ignore;
             mapArrow = Icon("arrow_up", 18, Theme.Accent).Absolute(56, 39);
             map.Kids(mapImg);
@@ -112,7 +118,7 @@ namespace TaxiDriver
             rpm.Add(rpmFill);
             speedo.Kids(sp, gearLbl, rpm);
             cluster.Kids(leftInd, speedo, rightInd);
-            keyBtn = HRow(8).Pad(0, 16).Size(null, 44).Radius(22).Bg(Theme.Accent).Margin(0, 0, 8, 0);
+            keyBtn = HRow(8).Pad(0, 16).Size(null, 42).Radius(21).Bg(Theme.Accent).Margin(6, 0, 0, 0);
             keyBtn.Kids(Icon("key", 18, Theme.AccentDark), Text(L("hud.start_engine"), 14, Theme.AccentDark, Weight.Bold));
             keyBtn.OnClick(() =>
             {
@@ -120,7 +126,8 @@ namespace TaxiDriver
                     ui.Toast(L(veh.spec.automatic ? "hud.need_p" : "hud.need_clutch"), Theme.Warn, "key");
             });
             engineHint = Text("", 11, Theme.TextDim);
-            bc.Kids(keyBtn, cluster);
+            tc.Kids(keyBtn);
+            bc.Kids(cluster);
             root.Add(bc);
 
             // --- abajo derecha: cambio y pedales
@@ -180,7 +187,13 @@ namespace TaxiDriver
             var lbl = Text(label, 11, c, Weight.Bold);
             lbl.style.whiteSpace = WhiteSpace.NoWrap;   // "EMBRAGUE" en una sola línea
             lbl.pickingMode = PickingMode.Ignore;
-            p.Kids(lbl);
+            for (int k = 0; k < 3; k++)
+            {
+                var rib = new VisualElement().Size(w * 0.52f, 3).Radius(1.5f).Bg(new Color(0.75f, 0.79f, 0.84f, 0.28f)).Margin(0, 0, 5, 0);
+                rib.pickingMode = PickingMode.Ignore;
+                p.Add(rib);
+            }
+            p.Add(lbl);
             void Amount(Vector2 local)
             {
                 if (amount == null) return;
@@ -209,17 +222,22 @@ namespace TaxiDriver
         VisualElement BuildWheel()
         {
             var zone = new VisualElement().Size(206, 206).Absolute(0, null, null, 0);
-            var w = new VisualElement().Size(150, 150).Radius(75).Border(14, new Color(0.95f, 0.96f, 0.97f, 0.85f)).Center().Absolute(26, null, null, 18);
+            var grip = Theme.Hex("#242830");
+            var alloy = Theme.Hex("#9299A2");
+            var w = new VisualElement().Size(150, 150).Radius(75).Border(14, grip).Center().Absolute(26, null, null, 18);
             w.pickingMode = PickingMode.Ignore;
-            var bar = new VisualElement().Size(122, 12).Bg(new Color(0.95f, 0.96f, 0.97f, 0.85f));
+            var outer = new VisualElement().Absolute(-14, -14, -14, -14).Radius(75).Border(1.6f, alloy);
+            var inner = new VisualElement().Absolute(-1, -1, -1, -1).Radius(62).Border(1, Theme.Hex("#565C64"));
+            var bar = new VisualElement().Size(126, 13).Bg(alloy);
             bar.pickingMode = PickingMode.Ignore;
-            var spoke = new VisualElement().Size(12, 50).Bg(new Color(0.95f, 0.96f, 0.97f, 0.85f)).Absolute(55, 68);
+            var spoke = new VisualElement().Size(13, 56).Bg(alloy).Absolute(54.5f, 68);
             spoke.pickingMode = PickingMode.Ignore;
-            var hub = new VisualElement().Size(34, 34).Radius(17).Bg(Theme.Accent).Absolute(44, 44);
+            var hub = new VisualElement().Size(48, 48).Radius(24).Bg(grip).Border(2, alloy).Center().Absolute(37, 37);
+            hub.Kids(Icon("car", 21, Theme.Accent));
             hub.pickingMode = PickingMode.Ignore;
             var mark = new VisualElement().Size(8, 14).Radius(3).Bg(Theme.Accent).Absolute(57, -14);
             mark.pickingMode = PickingMode.Ignore;
-            w.Add(bar); w.Add(spoke); w.Add(hub); w.Add(mark);
+            w.Add(outer); w.Add(inner); w.Add(bar); w.Add(spoke); w.Add(hub); w.Add(mark);
             zone.Add(w);
             wheel = w;
             Vector2 last = default;
@@ -268,7 +286,12 @@ namespace TaxiDriver
                 wheel.style.rotate = new Rotate(new Angle(wheelAngle, AngleUnit.Degree));
                 TouchControls.wheel = Mathf.Clamp(wheelAngle / 150f, -1f, 1f);
             }
-            if (run.Score != lastScore) { lastScore = run.Score; pointsLbl.text = L("hud.points", run.Score); pointsLbl.style.color = run.Score >= LessonCatalog.PassScore ? Theme.Accent : Theme.Bad; }
+            if (run.Lesson.kind == LessonKind.FreeDrive)
+            {
+                int seconds = (int)run.Elapsed;
+                if (lastScore != seconds) { lastScore = seconds; pointsLbl.text = seconds / 60 + ":" + (seconds % 60).ToString("00"); }
+            }
+            else if (run.Score != lastScore) { lastScore = run.Score; pointsLbl.text = L("hud.points", run.Score); pointsLbl.style.color = run.Score >= LessonCatalog.PassScore ? Theme.Accent : Theme.Bad; }
             int kmh = Mathf.RoundToInt(veh.SpeedKmh);
             speedLbl.text = kmh.ToString();
             speedLbl.style.color = kmh > run.SpeedLimit + 4 ? Theme.Bad : Theme.Text;
@@ -323,6 +346,10 @@ namespace TaxiDriver
             if (ic != null) ic.style.unityBackgroundImageTintColor = c;
         }
 
+        public override void OnHide()
+        {
+            if (mapTexture != null) Object.Destroy(mapTexture);
+        }
         public override bool OnBack() { ui.ShowPause(); return true; }
     }
 
@@ -339,14 +366,15 @@ namespace TaxiDriver
             card.style.width = 360;
             card.Kids(Title(L("pause.title"), 26));
             var run = App.Instance.Runner;
-            if (run != null) card.Kids(Text(L(run.Lesson.titleKey) + " · " + L("hud.points", run.Score), 14, Theme.TextDim));
+            bool free = run != null && run.Lesson.kind == LessonKind.FreeDrive;
+            if (run != null) card.Kids(Text(L(run.Lesson.titleKey) + " · " + (free ? L("home.practice") : L("hud.points", run.Score)), 14, Theme.TextDim));
             card.Kids(Button(L("btn.resume"), BtnKind.Primary, Resume, "play"));
             var row = HRow(10);
             row.Kids(Button(L("btn.restart"), BtnKind.Secondary, () => { App.Instance.SetPaused(false); App.Instance.RestartLesson(); }, "replay").Grow(),
                      Button(L("pause.camera"), BtnKind.Secondary, () => App.Instance.Camera.NextMode(), "camera").Grow());
             card.Kids(row);
             card.Kids(Toggle(L("settings.sound"), App.Settings.sound, v => { App.Settings.sound = v; EngineAudio.Muted = !v; AudioListener.volume = v ? 1 : 0; SaveSystem.Save(); }));
-            card.Kids(Button(L("btn.quit_lesson"), BtnKind.Danger, () => { App.Instance.SetPaused(false); App.Instance.QuitLesson(); }));
+            card.Kids(Button(L(free ? "hud.exit" : "btn.quit_lesson"), BtnKind.Danger, () => { App.Instance.SetPaused(false); App.Instance.QuitLesson(); }));
             dim.Add(card);
             return dim;
         }

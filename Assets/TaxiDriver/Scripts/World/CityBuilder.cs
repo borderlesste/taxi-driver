@@ -17,6 +17,7 @@ namespace TaxiDriver
         readonly Dictionary<Material, MeshBuilder> batches = new Dictionary<Material, MeshBuilder>();
         System.Random rnd;
         Material asphalt, sidewalk, grass, lot, marking, markingYellow, roof, houseRoof, curb;
+        Material iron, gutter, wheelPath;
         Material[] facades, stores, houseWalls;
         GraphicsQuality quality;
 
@@ -47,13 +48,19 @@ namespace TaxiDriver
             propsRoot = new GameObject("Elementos").transform; propsRoot.SetParent(transform, false);
             dynamicRoot = new GameObject("Dinámico").transform; dynamicRoot.SetParent(transform, false);
 
-            asphalt = MaterialFactory.Lit(Color.white, 0.18f, 0f, ProceduralTextures.Asphalt());
+            var grain = ProceduralTextures.Asphalt();
+            var bumps = quality == GraphicsQuality.Low ? null : ProceduralTextures.AggregateNormal();
+            asphalt = MaterialFactory.Lit(Color.white, 0.23f, 0f, grain, normal: bumps);
+            wheelPath = MaterialFactory.Lit(new Color(0.88f, 0.88f, 0.88f), 0.28f, 0f, grain, normal: bumps);
+            iron = MaterialFactory.Lit(new Color(0.19f, 0.19f, 0.18f), 0.42f, 0.42f);
+            gutter = MaterialFactory.Lit(new Color(0.7f, 0.68f, 0.64f), 0.18f, 0f, ProceduralTextures.Concrete(0.58f, "gutter"));
             sidewalk = MaterialFactory.Lit(Color.white, 0.12f, 0f, ProceduralTextures.Concrete(0.66f, "sidewalk", 4));
             curb = MaterialFactory.Lit(new Color(0.75f, 0.75f, 0.73f), 0.15f);
             grass = MaterialFactory.Lit(Color.white, 0.05f, 0f, ProceduralTextures.Grass());
             lot = MaterialFactory.Lit(Color.white, 0.1f, 0f, ProceduralTextures.Concrete(0.5f, "lot", 0));
-            marking = MaterialFactory.Lit(new Color(0.92f, 0.92f, 0.9f), 0.35f);
-            markingYellow = MaterialFactory.Lit(new Color(0.95f, 0.75f, 0.15f), 0.35f);
+            var paint = ProceduralTextures.Concrete(0.90f, "paint");
+            marking = MaterialFactory.Lit(new Color(0.96f, 0.96f, 0.94f), 0.26f, 0f, paint);
+            markingYellow = MaterialFactory.Lit(new Color(1f, 0.79f, 0.22f), 0.26f, 0f, paint);
             roof = MaterialFactory.Lit(Color.white, 0.1f, 0f, ProceduralTextures.Roof());
             houseRoof = MaterialFactory.Lit(Color.white, 0.2f, 0f, ProceduralTextures.HouseRoof());
             facades = new Material[5];
@@ -68,10 +75,10 @@ namespace TaxiDriver
             BuildRoundabout();
             BuildYard();
             BuildSkyline();
-            FlushBatches();
             BuildSignals();
             BuildSigns();
             BuildStreetProps();
+            FlushBatches();
 
             if (quality != GraphicsQuality.High) StaticBatchingUtility.Combine(propsRoot.gameObject);
         }
@@ -81,7 +88,7 @@ namespace TaxiDriver
             foreach (var kv in batches)
             {
                 if (kv.Value.Empty) continue;
-                bool shadows = kv.Key != asphalt && kv.Key != marking && kv.Key != markingYellow && kv.Key != grass && kv.Key != lot;
+                bool shadows = kv.Key != asphalt && kv.Key != wheelPath && kv.Key != gutter && kv.Key != marking && kv.Key != markingYellow && kv.Key != grass && kv.Key != lot;
                 var go = MeshBuilder.MakeObject(kv.Key.name, kv.Value.Build(kv.Key.name), kv.Key, staticRoot, false, shadows);
                 go.isStatic = true;
             }
@@ -168,6 +175,28 @@ namespace TaxiDriver
             var right = CityLayout.Right(dir);
             float len = Vector3.Distance(a, b);
             var mid = (a + b) / 2;
+            // La textura sigue las coordenadas del firme para que los carriles de rodadura
+            // conserven exactamente el grano del asfalto al cruzar la junta.
+            Vector2 StripSize(float length, float width) =>
+                dir.x != 0f ? new Vector2(length, width) : new Vector2(width, length);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var edge = mid + right * ((half - 0.12f) * side);
+                B(gutter).Plane(edge, StripSize(len, 0.24f), 2f, 0.005f);
+                if (quality == GraphicsQuality.Low) continue;
+                foreach (float lane in lanes)
+                    for (int tire = -1; tire <= 1; tire += 2)
+                        B(wheelPath).Plane(mid + right * (lane * side + tire * 0.78f), StripSize(len - 8.6f, 0.39f), 8, 0.004f);
+                var drain = edge + dir * (len * 0.29f * side);
+                for (int k = -5; k <= 5; k++)
+                    B(iron).Plane(drain + dir * (k * 0.065f), StripSize(0.045f, 0.22f), 1f, 0.012f);
+            }
+            if (quality != GraphicsQuality.Low)
+            {
+                var cover = mid + right * 1.5f + dir * 7f;
+                B(iron).Ring(cover, 0f, 0.34f, 18, 1, 0.008f);
+                B(gutter).Ring(cover, 0.34f, 0.39f, 18, 1, 0.008f);
+            }
             // bordes
             Stripe(mid + right * (half - 0.35f), dir, len, 0.15f, marking);
             Stripe(mid - right * (half - 0.35f), dir, len, 0.15f, marking);
@@ -196,7 +225,7 @@ namespace TaxiDriver
             var right = CityLayout.Right(along.normalized);
             var f = along.normalized * (length / 2); var r = right * (width / 2);
             var y = Vector3.up * 0.012f;
-            B(m).Quad(c - f - r + y, c + f - r + y, c + f + r + y, c - f + r + y, Vector2.zero, Vector2.one);
+            B(m).Quad(c - f - r + y, c + f - r + y, c + f + r + y, c - f + r + y, Vector2.zero, new Vector2(width, length));
         }
 
         // ---------- manzanas ----------
@@ -337,15 +366,7 @@ namespace TaxiDriver
 
         static void AppendTransformed(MeshBuilder target, MeshBuilder src, Vector3 pos, Quaternion rot)
         {
-            var m = src.Build();
-            var v = m.vertices; var uv = m.uv; var tris = m.triangles;
-            for (int t = 0; t < tris.Length; t += 6)
-            {
-                // cada quad son 2 triángulos (a,b,c)(a,c,d) con vértices consecutivos
-                int a = tris[t], b = tris[t + 1], c = tris[t + 2], d = tris[t + 5];
-                target.Quad(pos + rot * v[a], pos + rot * v[b], pos + rot * v[c], pos + rot * v[d], uv[a], uv[c]);
-            }
-            Destroy(m);
+            target.Append(src, pos, rot);
         }
 
         void BuildTowers(Rect a, float minH, float maxH, int maxPerSide)
@@ -368,6 +389,25 @@ namespace TaxiDriver
                     float gh = 4f;
                     B(stores[rnd.Next(4)]).Box(c, new Vector3(w + 0.3f, gh, d + 0.3f), new Vector2(8f, 4f), false);
                     B(fac).Box(c + Vector3.up * gh, new Vector3(w, h - gh, d), tile, false);
+                    // Marquesina sobre escaparates y forjados con relieve, solo en las caras de calle.
+                    if (quality != GraphicsQuality.Low)
+                    {
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            bool alongX = side < 0 ? iz == 0 : iz == nz - 1;
+                            bool alongZ = side < 0 ? ix == 0 : ix == nx - 1;
+                            for (float floor = gh; floor < h - 0.5f; floor += 3.2f)
+                            {
+                                bool canopy = floor == gh;
+                                if (!canopy && (style == 2 || quality == GraphicsQuality.Medium)) break;
+                                float depth = canopy ? 1.15f : 0.22f;
+                                var level = c + Vector3.up * (floor - (canopy ? 0.35f : 0.10f));
+                                var ledge = B(canopy ? iron : curb);
+                                if (alongX) ledge.Box(level + Vector3.forward * (side * (d + depth) / 2f), new Vector3(w, 0.16f, depth), Vector2.one, true, true);
+                                if (alongZ) ledge.Box(level + Vector3.right * (side * (w + depth) / 2f), new Vector3(depth, 0.16f, d), Vector2.one, true, true);
+                            }
+                        }
+                    }
                     B(roof).Plane(c, new Vector2(w, d), 6f, h + 0.01f);
                     // pretil
                     B(curb).Box(c + Vector3.up * h, new Vector3(w + 0.2f, 0.6f, d + 0.2f), new Vector2(3, 3), true);
@@ -417,6 +457,21 @@ namespace TaxiDriver
             var y = CityLayout.Yard;
             var c = new Vector3(y.center.x, 0, y.center.y);
             B(asphalt).Plane(c, new Vector2(y.width, y.height), 8f, 0.004f);
+            // Franjas de separación entre los ejercicios. El eslalon admite ambos giros.
+            foreach (var x in new[] { y.xMin + 15f, y.xMin + 29f, c.x - 9f, c.x + 9f, y.xMax - 33f, y.xMax - 19f })
+            {
+                var lane = new Vector3(x, 0, y.yMin + 7);
+                Stripe(lane + Vector3.forward * 47, Vector3.forward, 94, 0.11f, markingYellow);
+                Dashes(lane, lane + Vector3.forward * 94, Vector3.forward, Vector3.right * 0.25f, 1.5f, 2.5f);
+            }
+            foreach (var x in new[] { y.xMin + 22f, c.x, y.xMax - 26f })
+            {
+                float start = x == c.x ? 10f : x < c.x ? 14f : 58f;
+                Stripe(new Vector3(x, 0, y.yMin + start + 4f), Vector3.right, 5f, 0.24f, marking);
+                if (quality != GraphicsQuality.Low)
+                    for (int side = -1; side <= 1; side += 2)
+                        B(wheelPath).Plane(new Vector3(x + side * 0.87f, 0, y.yMin + start + 5), new Vector2(0.42f, 18), 8f, 0.007f);
+            }
             // plazas de aparcamiento pintadas y línea perimetral
             Stripe(new Vector3(c.x, 0, y.yMin + 1), Vector3.right, y.width - 2, 0.2f, marking);
             Stripe(new Vector3(c.x, 0, y.yMax - 1), Vector3.right, y.width - 2, 0.2f, marking);
@@ -428,13 +483,36 @@ namespace TaxiDriver
             var fence = MaterialFactory.Lit(new Color(0.35f, 0.38f, 0.4f), 0.6f, 0.8f);
             foreach (var e in new[] { (new Vector3(c.x, 0, y.yMin - 0.5f), new Vector3(y.width + 1, 1.6f, 0.1f)), (new Vector3(c.x, 0, y.yMax + 0.5f), new Vector3(y.width + 1, 1.6f, 0.1f)), (new Vector3(y.xMin - 0.5f, 0, c.z), new Vector3(0.1f, 1.6f, y.height + 1)), (new Vector3(y.xMax + 0.5f, 0, c.z), new Vector3(0.1f, 1.6f, y.height + 1)) })
             {
-                B(fence).Box(e.Item1, e.Item2, new Vector2(2, 2));
+                // Zócalo bajo y barandilla abierta. El límite físico no cambia.
+                Vector3 size = e.Item2;
+                size.y = 0.37f;
+                B(curb).Box(e.Item1, size, Vector2.one);
+                size.y = 0.07f;
+                for (int rail = 0; rail < 3; rail++)
+                    B(fence).Box(e.Item1 + Vector3.up * (0.54f + rail * 0.49f), size, Vector2.one, true, true);
+                var direction = size.x > size.z ? Vector3.right : Vector3.forward;
+                float length = Mathf.Max(size.x, size.z);
+                int count = Mathf.CeilToInt(length / 3.2f);
+                for (int i = 0; i < count; i++)
+                {
+                    var post = e.Item1 + direction * (length * (i / (float)count - 0.5f));
+                    B(iron).Box(post, new Vector3(0.11f, 1.62f, 0.11f), Vector2.one);
+                    B(markingYellow).Box(post + Vector3.up * 1.25f, new Vector3(0.12f, 0.18f, 0.12f), Vector2.one);
+                }
                 AddCollider(e.Item1 + Vector3.up * 0.8f, e.Item2);
             }
             // caseta de la autoescuela
             var booth = new Vector3(y.xMax - 10, 0, y.yMin + 8);
             B(houseWalls[0]).Box(booth, new Vector3(8, 3.2f, 5), new Vector2(3, 3), false);
             B(roof).Plane(booth, new Vector2(8.6f, 5.6f), 4, 3.21f);
+            B(iron).Box(booth + new Vector3(0, 2.85f, 2.95f), new Vector3(8.4f, 0.13f, 1.25f), Vector2.one, true, true);
+            B(stores[2]).Box(booth + new Vector3(0, 0.12f, 2.51f), new Vector3(7.7f, 2.72f, 0.04f), new Vector2(7.7f, 2.72f));
+            for (int i = 0; i < 14; i++)
+            {
+                var outside = new Vector3(y.xMin + 3 + i * 9.5f, 0, y.yMax + 5 + (i % 3) * 1.3f);
+                Tree(outside, 1.3f + 0.45f * Compat.Hash01(i, 0, 1));
+                if (i % 3 == 0) Lamp(outside + Vector3.back * 3f, Vector3.back);
+            }
             AddCollider(booth + Vector3.up * 1.6f, new Vector3(8, 3.2f, 5));
             for (int k = 0; k < 6; k++) Lamp(new Vector3(y.xMin + 6 + k * (y.width - 12) / 5f, 0, y.yMin - 1.5f), Vector3.forward);
         }
@@ -583,23 +661,37 @@ namespace TaxiDriver
             root.gameObject.isStatic = true;
         }
 
-        public void Tree(Vector3 p, float scale)
+        void Tree(Vector3 p, float scale)
         {
             if (trunk == null)
             {
                 trunk = MaterialFactory.Lit(new Color(0.3f, 0.22f, 0.15f), 0.1f);
-                leaves = new[] { MaterialFactory.Lit(new Color(0.2f, 0.38f, 0.16f), 0.1f), MaterialFactory.Lit(new Color(0.26f, 0.44f, 0.18f), 0.1f), MaterialFactory.Lit(new Color(0.17f, 0.32f, 0.17f), 0.1f) };
+                Texture2D texture = ProceduralTextures.Foliage();
+                leaves = new[] { MaterialFactory.Lit(new Color(0.35f, 0.53f, 0.28f), 0.08f, 0f, texture),
+                    MaterialFactory.Lit(new Color(0.50f, 0.62f, 0.32f), 0.08f, 0f, texture),
+                    MaterialFactory.Lit(new Color(0.28f, 0.47f, 0.32f), 0.08f, 0f, texture) };
             }
             var root = new GameObject("Árbol").transform;
             root.SetParent(propsRoot, false);
             root.position = p;
             root.localScale = Vector3.one * scale;
             root.rotation = Quaternion.Euler(0, R(0, 360), 0);
-            MeshBuilder.Primitive(PrimitiveType.Cylinder, "Tronco", root, new Vector3(0, 1.4f, 0), new Vector3(0.28f, 1.4f, 0.28f), trunk);
-            var leaf = leaves[rnd.Next(leaves.Length)];
-            MeshBuilder.Primitive(PrimitiveType.Sphere, "Copa", root, new Vector3(0, 3.9f, 0), new Vector3(3.4f, 3.0f, 3.4f), leaf);
-            MeshBuilder.Primitive(PrimitiveType.Sphere, "Copa", root, new Vector3(0.7f, 4.6f, 0.3f), new Vector3(2.3f, 2.1f, 2.3f), leaf);
-            MeshBuilder.Primitive(PrimitiveType.Sphere, "Copa", root, new Vector3(-0.6f, 4.3f, -0.5f), new Vector3(2.2f, 2f, 2.2f), leaf);
+            B(trunk).Cylinder(p, 0.14f * scale, 3.7f * scale, 7, 1);
+            int palette = rnd.Next(leaves.Length);
+            int seed = Mathf.RoundToInt(p.x * 47f + p.z * 31f);
+            bool low = quality == GraphicsQuality.Low;
+            int branches = low ? 3 : 5;
+            B(leaves[palette]).LeafCluster(root.TransformPoint(0, 4.5f, 0), new Vector3(1.48f, 1.62f, 1.49f) * scale, seed, low ? 6 : 9);
+            for (int k = 0; k < branches; k++)
+            {
+                float h = 3.4f + 0.9f * Compat.Hash01(seed, k, 7);
+                var dir = root.rotation * Quaternion.Euler(0, k * 360f / branches, 0) * Vector3.forward;
+                var center = p + (Vector3.up * h + dir * 1.03f) * scale;
+                var limb = new MeshBuilder();
+                limb.Cylinder(Vector3.zero, 0.065f * scale, 1.65f * scale, 5, 1f);
+                B(trunk).Append(limb, p + Vector3.up * ((h - 1.55f) * scale), Quaternion.FromToRotation(Vector3.up, dir + Vector3.up * 1.55f));
+                B(leaves[(palette + k % 2) % leaves.Length]).LeafCluster(center, new Vector3(1.13f, 1.22f, 1.08f) * scale, seed + k, low ? 5 : 7);
+            }
             var col = root.gameObject.AddComponent<CapsuleCollider>();
             col.radius = 0.2f; col.height = 3f; col.center = new Vector3(0, 1.5f, 0);
             root.gameObject.isStatic = true;

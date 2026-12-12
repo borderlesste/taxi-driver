@@ -10,7 +10,10 @@ namespace TaxiDriver
     public static class MaterialFactory
     {
         static Material baseLit, baseEmissive, baseGlass, baseUnlit, baseUnlitTransparent;
-        static readonly Dictionary<string, Material> cache = new Dictionary<string, Material>();
+        // Identidad por propiedades, sin redondear colores ni convertir los ID de texturas a texto.
+        static readonly Dictionary<(Color, float, float, Texture, Vector2?, Texture), Material> litCache = new();
+        static readonly Dictionary<(Color, Texture, bool), Material> unlitCache = new();
+        static readonly Dictionary<Color, Material> glassCache = new();
 
         static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
         static readonly int BaseMap = Shader.PropertyToID("_BaseMap");
@@ -41,9 +44,9 @@ namespace TaxiDriver
 
         public static Material Lit(Color color, float smoothness = 0.3f, float metallic = 0f, Texture tex = null, Vector2? tiling = null, Texture normal = null)
         {
-            string key = "lit" + color + smoothness + metallic + (tex ? tex.GetInstanceID() : 0) + tiling + (normal ? normal.GetInstanceID() : 0);
-            if (cache.TryGetValue(key, out var m)) return m;
-            m = new Material(LitBase) { name = "Lit_" + cache.Count };
+            var key = (color, smoothness, metallic, tex, tiling, normal);
+            if (litCache.TryGetValue(key, out var m)) return m;
+            m = new Material(LitBase) { name = "Lit_" + litCache.Count };
             m.SetColor(BaseColor, color);
             m.color = color;
             m.SetFloat(Smoothness, smoothness);
@@ -60,7 +63,7 @@ namespace TaxiDriver
                 if (tiling.HasValue) m.SetTextureScale(BumpMap, tiling.Value);
                 m.EnableKeyword("_NORMALMAP");
             }
-            cache[key] = m;
+            litCache[key] = m;
             return m;
         }
 
@@ -89,25 +92,24 @@ namespace TaxiDriver
 
         public static Material Glass(Color tint, float alpha = 0.45f)
         {
-            string key = "glass" + tint + alpha;
-            if (cache.TryGetValue(key, out var m)) return m;
-            m = new Material(GlassBase);
             tint.a = alpha;
+            if (glassCache.TryGetValue(tint, out var m)) return m;
+            m = new Material(GlassBase);
             m.SetColor(BaseColor, tint);
             m.SetFloat(Smoothness, 0.95f);
-            cache[key] = m;
+            glassCache[tint] = m;
             return m;
         }
 
         public static Material Unlit(Color color, Texture tex = null, bool transparent = false)
         {
-            string key = "unlit" + color + (tex ? tex.GetInstanceID() : 0) + transparent;
-            if (cache.TryGetValue(key, out var m)) return m;
+            var key = (color, tex, transparent);
+            if (unlitCache.TryGetValue(key, out var m)) return m;
             m = new Material(transparent ? UnlitTransparentBase : UnlitBase);
             m.SetColor(BaseColor, color);
             m.color = color;
             if (tex != null) { m.SetTexture(BaseMap, tex); m.mainTexture = tex; }
-            cache[key] = m;
+            unlitCache[key] = m;
             return m;
         }
 

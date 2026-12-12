@@ -26,7 +26,9 @@ namespace TaxiDriver
         public static VehicleController CreatePlayer(VehicleKind kind, Vector3 pos, Quaternion rot)
         {
             var root = new GameObject(kind == VehicleKind.Motorcycle ? "Moto jugador" : "Auto jugador");
-            root.transform.SetPositionAndRotation(pos, rot);
+            // Medir en los ejes del coche. Los límites mundiales de un coche en diagonal
+            // mezclan ancho y largo, y antes incluso podían reducir el colisionador a cero.
+            root.transform.position = pos;
             root.layer = 0;
             var rb = root.AddComponent<Rigidbody>();
             var vc = root.AddComponent<VehicleController>();
@@ -38,6 +40,7 @@ namespace TaxiDriver
             if (kind == VehicleKind.Motorcycle) BuildMoto(root.transform, vc, lights, spec);
             else if (!BuildGltfCar(root.transform, vc, lights, spec, TaxiYellow)) BuildProceduralCarPhysics(root.transform, vc, lights, spec, TaxiYellow);
 
+            root.transform.rotation = rot;
             vc.Init(kind, spec);
             root.AddComponent<EngineAudio>().vehicle = vc;
             return vc;
@@ -45,24 +48,25 @@ namespace TaxiDriver
 
         // ---------------- Auto glTF ----------------
 
-        static bool BuildGltfCar(Transform root, VehicleController vc, VehicleLights lights, VehicleSpec spec, Color paint)
+        // Mismo modelo, orientación, materiales URP y luces para la IA y el jugador.
+        internal static GameObject BuildGltfVisual(Transform root, VehicleLights lights, Color paint, out Transform[] wheelNodes)
         {
+            wheelNodes = null;
             var prefab = CarPrefab;
-            if (prefab == null) return false;
+            if (prefab == null) return null;
             var holder = new GameObject("Modelo").transform;
             holder.SetParent(root, false);
-            vc.bodyVisual = holder;
             var model = Object.Instantiate(prefab, holder);
             model.name = "CarConcept";
             foreach (var c in model.GetComponentsInChildren<Collider>()) Object.Destroy(c);
 
-            var wheelNodes = new Transform[4];
+            wheelNodes = new Transform[4];
             for (int i = 0; i < 4; i++) wheelNodes[i] = FindDeep(model.transform, WheelNames[i]);
             if (System.Array.Exists(wheelNodes, w => w == null))
             {
                 Debug.LogWarning("El modelo del auto no tiene las ruedas esperadas; se usa carrocería generada.");
                 Object.Destroy(holder.gameObject);
-                return false;
+                return null;
             }
 
             // Ocultar logotipos de terceros
@@ -71,6 +75,11 @@ namespace TaxiDriver
                 var t = FindDeep(model.transform, nm);
                 if (t != null) t.gameObject.SetActive(false);
             }
+
+            // Car Concept lleva las ruedas giradas para la presentación del modelo.
+            // Sus ejes locales son X y el centro de cada neumático es el origen del nodo.
+            // Quitar esa pose antes de medir evita inflar el radio según el giro original.
+            foreach (var wheel in wheelNodes) wheel.localRotation = Quaternion.identity;
 
             // Alinear el morro con +Z
             var fl = BoundsOf(wheelNodes[0]).center; var fr = BoundsOf(wheelNodes[1]).center;
@@ -114,22 +123,40 @@ namespace TaxiDriver
                 r.sharedMaterials = mats;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             }
+            AddCarIndicators(model.transform, lights);
+            return model;
+        }
+
+        static bool BuildGltfCar(Transform root, VehicleController vc, VehicleLights lights, VehicleSpec spec, Color paint)
+        {
+            var model = BuildGltfVisual(root, lights, paint, out var wheelNodes);
+            if (model == null) return false;
+            vc.bodyVisual = model.transform.parent;
+            // El eje de la columna apunta hacia el conductor. El pivote intermedio conserva
+            // la inclinación de fábrica y recibe solo el giro que calcula el controlador.
+            var column = FindDeep(model.transform, "InteriorSteeringCylinder");
+            if (column != null)
+            {
+                var mount = new GameObject("Eje del volante").transform;
+                mount.SetParent(column.parent, false);
+                mount.SetPositionAndRotation(column.position, Quaternion.LookRotation(-column.up, root.up));
+                vc.steeringVisual = new GameObject("Giro del volante").transform;
+                vc.steeringVisual.SetParent(mount, false);
+                column.SetParent(vc.steeringVisual, true);
+            }
 
             // Ruedas: pivote en el centro de cada rueda
             var wheelCenters = new Vector3[4];
             float radius = 0f;
             for (int i = 0; i < 4; i++)
             {
-                var wb = BoundsOf(wheelNodes[i]);
-                wheelCenters[i] = wb.center;
-                radius += wb.size.y * 0.5f;
+                wheelCenters[i] = wheelNodes[i].position;
+                radius += BoundsOf(wheelNodes[i]).extents.y;
             }
             radius /= 4f;
             if (radius < 0.2f || radius > 0.6f) radius = spec.wheelRadius;
 
-            b = BoundsOf(model.transform);
-            AddCarIndicators(root, lights, b);
-            AddBodyCollider(root, b, radius);
+            AddBodyCollider(root, BoundsOf(model.transform), radius);
 
             SetupWheels(root, vc, spec, wheelCenters, radius, wheelNodes);
             return true;
@@ -140,7 +167,7 @@ namespace TaxiDriver
         {
             if (n.StartsWith("Paint 1")) return MaterialFactory.Lit(paint, 0.82f, 0.35f);
             if (n.StartsWith("Paint 2") || n.StartsWith("Panel")) return MaterialFactory.Lit(new Color(0.08f, 0.08f, 0.09f), 0.6f, 0.3f);
-            if (n.StartsWith("Glass")) return MaterialFactory.Lit(new Color(0.05f, 0.07f, 0.09f), 0.95f, 0.2f);
+            if (n.StartsWith("Glass")) return MaterialFactory.Glass(new Color(0.15f, 0.23f, 0.28f), 0.24f);
             if (n.StartsWith("Mirror")) return MaterialFactory.Lit(new Color(0.7f, 0.72f, 0.75f), 0.95f, 0.9f);
             if (n.StartsWith("Signallight")) return MaterialFactory.Lit(new Color(0.55f, 0.33f, 0.05f), 0.8f);
             if (n.StartsWith("Tire")) return MaterialFactory.Lit(new Color(0.05f, 0.05f, 0.05f), 0.15f);
@@ -172,22 +199,30 @@ namespace TaxiDriver
             Compat.SetLowFriction(col);
         }
 
-        static void AddCarIndicators(Transform root, VehicleLights lights, Bounds wb)
+        static void AddCarIndicators(Transform model, VehicleLights lights)
         {
-            var lb = new Bounds(root.InverseTransformPoint(wb.center), Abs(root.InverseTransformVector(wb.size)));
-            float x = lb.extents.x * 0.92f, zf = lb.max.z - 0.05f, zr = lb.min.z + 0.08f, y = lb.min.y + lb.size.y * 0.42f;
-            void Lamp(Vector3 p, List<Material> list, Color baseC)
+            // Fijar las luces a las ópticas, no a los extremos de la caja que incluye los espejos.
+            var housing = model.parent;
+            void Pair(string node, bool reverse, int facing)
             {
-                var m = MaterialFactory.Emissive(baseC, Color.black);
-                list.Add(m);
-                MeshBuilder.Primitive(PrimitiveType.Cube, "Luz", root, p, new Vector3(0.12f, 0.05f, 0.04f), m);
+                var lens = FindDeep(model, node);
+                if (lens == null) return;
+                var b = BoundsOf(lens);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    var m = MaterialFactory.Emissive(reverse ? new Color(0.52f, 0.53f, 0.53f) : new Color(0.58f, 0.24f, 0.02f), Color.black);
+                    (reverse ? lights.reverse : side < 0 ? lights.left : lights.right).Add(m);
+                    var p = b.center + Vector3.right * (b.extents.x * side * (reverse ? 0.56f : 0.90f));
+                    p.z += (b.extents.z * 0.46f + 0.012f) * facing;
+                    var lamp = MeshBuilder.Primitive(PrimitiveType.Cube, "Luz", housing, housing.InverseTransformPoint(p),
+                        new Vector3(0.105f, reverse ? 0.018f : 0.026f, 0.025f), m);
+                    lamp.transform.rotation = Quaternion.Euler(0, side * facing * 25f, 0);
+                    lamp.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
             }
-            var amber = new Color(0.5f, 0.3f, 0.05f);
-            Lamp(new Vector3(-x, y, zf), lights.left, amber); Lamp(new Vector3(x, y, zf), lights.right, amber);
-            Lamp(new Vector3(-x, y + 0.05f, zr), lights.left, amber); Lamp(new Vector3(x, y + 0.05f, zr), lights.right, amber);
-            var white = new Color(0.6f, 0.6f, 0.6f);
-            Lamp(new Vector3(-x * 0.55f, y - 0.12f, zr), lights.reverse, white);
-            Lamp(new Vector3(x * 0.55f, y - 0.12f, zr), lights.reverse, white);
+            Pair("BodyHeadlights", false, 1);
+            Pair("BodyTurnsignalsRear", false, -1);
+            Pair("BodyTaillights", true, -1);
         }
 
         static void SetupWheels(Transform root, VehicleController vc, VehicleSpec spec, Vector3[] worldCenters, float radius, Transform[] visualNodes)
@@ -253,7 +288,9 @@ namespace TaxiDriver
             vis.SetParent(parent, false);
             float s = length / 4.4f;
             var paintMat = MaterialFactory.Lit(paint, 0.82f, 0.35f);
-            var glassMat = MaterialFactory.Lit(new Color(0.05f, 0.07f, 0.09f), 0.95f, 0.2f);
+            var glassMat = lights != null && lights.vehicle != null
+                ? MaterialFactory.Glass(new Color(0.15f, 0.23f, 0.28f), 0.24f)
+                : MaterialFactory.Lit(new Color(0.09f, 0.14f, 0.18f), 0.86f, 0.16f);
             var dark = MaterialFactory.Lit(new Color(0.06f, 0.06f, 0.07f), 0.3f);
             var trim = MaterialFactory.Lit(new Color(0.12f, 0.12f, 0.13f), 0.5f, 0.2f);
 

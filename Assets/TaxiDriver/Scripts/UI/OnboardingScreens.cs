@@ -94,11 +94,7 @@ namespace TaxiDriver
 
         void Create()
         {
-            name = (name ?? "").Trim(); email = (email ?? "").Trim();
-            if (name.Length < 2 || !email.Contains("@") || !email.Contains(".")) { error.text = L("register.invalid"); return; }
-            App.Settings.displayName = name; App.Settings.email = email; App.Settings.registered = true;
-            SaveSystem.Save();
-            AccountService.Register(name, email);
+            if (!AccountService.Register(name, email)) { error.text = L("register.invalid"); return; }
             Next();
         }
 

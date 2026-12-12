@@ -27,18 +27,23 @@ namespace TaxiDriver
             Clear();
             root = new GameObject("Tráfico y peatones").transform;
             var rnd = new System.Random(lesson.id.GetHashCode());
+            var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
             int placed = 0, guard = 0;
             while (placed < lesson.trafficCars && guard++ < 400)
             {
                 var a = new Vector2Int(rnd.Next(0, CityLayout.N + 1), rnd.Next(0, CityLayout.N + 1));
-                var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
                 var b = a + dirs[rnd.Next(4)];
                 if (!CityLayout.InGrid(b)) continue;
+                // El averiado se coloca después de Populate. Reservar su tramo
+                // para que ningún vehículo nazca encima o detrás sin poder salir.
+                if (lesson.parkedObstacle && lesson.route != null && lesson.route.Length > 2 &&
+                    a == lesson.route[1] && b == lesson.route[2]) continue;
                 float t = (float)rnd.NextDouble();
-                var probe = Vector3.Lerp(CityLayout.NodePos(a), CityLayout.NodePos(b), Mathf.Lerp(0.2f, 0.7f, t));
-                if (Vector3.Distance(probe, playerSpawn) < 30f) continue;
+                var probe = CityLayout.NodePos(a) + CityLayout.Dir(a, b) * TrafficCar.SpawnAlong(a, b, t);
+                float lateral = CityLayout.LanesBetween(a, b)[^1];
+                if (Vector3.Distance(probe, playerSpawn) < 30f + lateral) continue;
                 bool clash = false;
-                foreach (var o in TrafficCar.All) if (Vector3.Distance(o.transform.position, probe) < 14f) { clash = true; break; }
+                foreach (var o in TrafficCar.All) if (Vector3.Distance(o.transform.position, probe) < 14f + lateral) { clash = true; break; }
                 if (clash) continue;
                 TrafficCar.Spawn(root, a, b, t, Paints[rnd.Next(Paints.Length)], detailedCars && placed < 6);
                 placed++;

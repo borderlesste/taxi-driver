@@ -99,6 +99,7 @@ namespace TaxiDriver
 
         void OnLessonFinished(LessonResult r)
         {
+            if (r.lesson.kind == LessonKind.FreeDrive) { QuitLesson(); return; }
             LastResult = r;
             if (!r.aborted || r.penalties.Count > 0) SaveSystem.RecordAttempt(r.lesson.id, r.vehicle, r.score);
             if (r.passed && r.lesson.kind == LessonKind.Exam)
@@ -143,11 +144,13 @@ namespace TaxiDriver
 
         void EndLessonObjects()
         {
+            CancelInvoke(nameof(ShowResult));
             Time.timeScale = 1f; Paused = false;
             AudioListener.pause = false;
             if (Runner != null) Destroy(Runner.gameObject);
             Runner = null; Input = null;
             TrafficManager.Clear();
+            TrafficCar.PlayerVehicle = null;
             if (Camera != null) Camera.Follow(null);
         }
 

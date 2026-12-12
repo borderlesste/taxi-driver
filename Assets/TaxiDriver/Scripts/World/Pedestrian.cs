@@ -14,11 +14,14 @@ namespace TaxiDriver
         public float RoadHalf { get; private set; }
 
         Vector3 a, b;
-        float wait;
+        float wait, walkSpeed, speed, height;
         bool toB = true;
-        Transform legL, legR, armL, armR, body;
+        Transform armL, armR, body;
+        Leg legL, legR;
+        Rigidbody rb;
         float phase;
-        const float WalkSpeed = 1.35f;
+        const float Hip = 0.84f, Bone = 0.415f, Ankle = 0.07f, Stride = 1.2f;
+        struct Leg { public Transform thigh, shin, shoe; }
 
         public static Pedestrian Spawn(Transform parent, Vector2Int node, Vector3 approachDir, int seed)
         {
@@ -33,13 +36,17 @@ namespace TaxiDriver
             var right = CityLayout.Right(approachDir);
             p.a = c - right * (roadHalf + 1.6f) + Vector3.up * 0.15f;
             p.b = c + right * (roadHalf + 1.6f) + Vector3.up * 0.15f;
-            go.transform.position = p.a;
+            go.transform.SetPositionAndRotation(p.a, Quaternion.LookRotation(right));
             var rnd = new System.Random(seed);
             p.wait = 2f + (float)rnd.NextDouble() * 6f;
             p.BuildVisual(rnd);
+            p.walkSpeed = 1.4f + (float)rnd.NextDouble() * 0.25f;
+            p.Pose(0f);
             var col = go.AddComponent<CapsuleCollider>();
-            col.radius = 0.3f; col.height = 1.75f; col.center = new Vector3(0, 0.88f, 0);
-            var rb = go.AddComponent<Rigidbody>(); rb.isKinematic = true;
+            col.radius = 0.3f; col.height = 1.84f * p.height; col.center = Vector3.up * (col.height / 2f);
+            p.rb = go.AddComponent<Rigidbody>();
+            p.rb.isKinematic = true;
+            p.rb.interpolation = RigidbodyInterpolation.Interpolate;
             return p;
         }
 
@@ -51,15 +58,27 @@ namespace TaxiDriver
             var pants = MaterialFactory.Lit(new Color(0.15f, 0.17f, 0.22f) * (0.8f + (float)rnd.NextDouble() * 0.5f), 0.2f);
             var skin = MaterialFactory.Lit(skins[rnd.Next(skins.Length)], 0.35f);
             var hair = MaterialFactory.Lit(new Color(0.08f, 0.06f, 0.05f), 0.3f);
-            float h = 0.9f + (float)rnd.NextDouble() * 0.15f;
-            body = new GameObject("Cuerpo").transform; body.SetParent(transform, false); body.localScale = Vector3.one * h;
+            height = 0.9f + (float)rnd.NextDouble() * 0.15f;
+            body = new GameObject("Cuerpo").transform; body.SetParent(transform, false); body.localScale = Vector3.one * height;
             MeshBuilder.Primitive(PrimitiveType.Capsule, "Torso", body, new Vector3(0, 1.25f, 0), new Vector3(0.42f, 0.36f, 0.26f), shirt);
             MeshBuilder.Primitive(PrimitiveType.Sphere, "Cabeza", body, new Vector3(0, 1.72f, 0), new Vector3(0.22f, 0.25f, 0.23f), skin);
             MeshBuilder.Primitive(PrimitiveType.Sphere, "Pelo", body, new Vector3(0, 1.79f, -0.02f), new Vector3(0.23f, 0.15f, 0.24f), hair);
-            legL = Limb(body, new Vector3(-0.11f, 0.86f, 0), 0.43f, 0.15f, pants);
-            legR = Limb(body, new Vector3(0.11f, 0.86f, 0), 0.43f, 0.15f, pants);
+            MeshBuilder.Primitive(PrimitiveType.Sphere, "Cadera", body, new Vector3(0, 0.89f, 0), new Vector3(0.37f, 0.29f, 0.25f), pants);
+            legL = BuildLeg(-0.095f, pants, hair);
+            legR = BuildLeg(0.095f, pants, hair);
             armL = Limb(body, new Vector3(-0.27f, 1.5f, 0), 0.34f, 0.1f, shirt);
             armR = Limb(body, new Vector3(0.27f, 1.5f, 0), 0.34f, 0.1f, shirt);
+        }
+
+        Leg BuildLeg(float x, Material pants, Material shoe)
+        {
+            var thigh = Limb(body, new Vector3(x, Hip, 0), Bone / 2f, 0.16f, pants);
+            var shin = Limb(thigh, Vector3.down * Bone, Bone / 2f, 0.125f, pants);
+            var foot = new GameObject("Tobillo").transform;
+            foot.SetParent(shin, false);
+            foot.localPosition = Vector3.down * Bone;
+            MeshBuilder.Primitive(PrimitiveType.Sphere, "Zapato", foot, new Vector3(0, -0.02f, 0.055f), new Vector3(0.13f, 0.10f, 0.25f), shoe);
+            return new Leg { thigh = thigh, shin = shin, shoe = foot };
         }
 
         static Transform Limb(Transform parent, Vector3 pivot, float len, float thick, Material m)
@@ -74,40 +93,87 @@ namespace TaxiDriver
         void OnEnable() => All.Add(this);
         void OnDisable() => All.Remove(this);
 
-        void Update()
+        bool ClearToCross()
         {
-            float dt = Time.deltaTime;
+            if (CityLayout.Control(node) == NodeControl.TrafficLight)
+            {
+                float t = TrafficRules.Phase(node, approachDir, Time.time - TrafficRules.TimeOffset);
+                if (!TrafficRules.CanCrossAt(t, Vector3.Distance(a, b) / walkSpeed + 0.3f)) return false;
+            }
+            foreach (var car in TrafficCar.All)
+            {
+                if (car.EnteringCrosswalk(this) || TooClose(car.transform.position, car.transform.forward * car.Speed)) return false;
+            }
+            return TrafficCar.PlayerVehicle == null || !TooClose(TrafficCar.PlayerVehicle.position, TrafficCar.PlayerVelocity);
+        }
+
+        bool TooClose(Vector3 position, Vector3 velocity)
+        {
+            var d = CrosswalkCenter - position;
+            if (Mathf.Abs(Vector3.Dot(d, CityLayout.Right(approachDir))) > RoadHalf + 1f) return false;
+            float along = Vector3.Dot(d, approachDir);
+            float closing = Vector3.Dot(velocity, approachDir) * Mathf.Sign(along);
+            float available = Mathf.Abs(along) - TrafficCar.HalfLength - 1.5f;
+            return available < 0f || (closing > 0f && closing > TrafficRules.ApproachSpeed(available - 0.5f * closing, 0f));
+        }
+
+        void FixedUpdate()
+        {
+            float dt = Time.fixedDeltaTime;
+            var target = toB ? b : a;
+            var p = rb.position;
+            var d = target - p; d.y = 0;
             if (!Crossing)
             {
                 wait -= dt;
-                Pose(0f);
-                if (wait <= 0f) Crossing = true;
+                if (wait < 1f) rb.MoveRotation(Quaternion.RotateTowards(rb.rotation, Quaternion.LookRotation(d), 240f * dt));
+                if (wait > 0f) return;
+                Crossing = ClearToCross();
+                if (!Crossing) wait = 0.2f;
                 return;
             }
-            var target = toB ? b : a;
-            var p = transform.position;
-            var d = target - p; d.y = 0;
-            if (d.magnitude < 0.1f)
+            float remaining = d.magnitude;
+            if (remaining < 0.01f)
             {
                 Crossing = false; toB = !toB; wait = 4f + Random.value * 8f;
+                speed = 0f;
+                rb.MovePosition(target);
+                Pose(0f);
                 return;
             }
-            transform.rotation = Quaternion.LookRotation(d.normalized);
-            transform.position = Vector3.MoveTowards(p, new Vector3(target.x, p.y, target.z), WalkSpeed * dt);
-            // bajar a la calzada / subir a la acera
-            float y = CityLayout.OnRoad(transform.position) ? 0f : 0.15f;
-            transform.position = new Vector3(transform.position.x, Mathf.MoveTowards(transform.position.y, y, dt * 2f), transform.position.z);
-            phase += dt * WalkSpeed * 4.2f;
-            Pose(1f);
+            speed = Mathf.MoveTowards(speed, Mathf.Min(walkSpeed, Mathf.Sqrt(10f * remaining)), dt * 5f);
+            float step = Mathf.Min(speed * dt, remaining);
+            p += d * (step / remaining);
+            p.y = Mathf.MoveTowards(p.y, CityLayout.OnRoad(p) ? 0f : 0.15f, dt * 1.2f);
+            rb.MovePosition(p);
+            phase = Mathf.Repeat(phase + step / (Stride * height), 1f);
+            Pose(speed / walkSpeed);
         }
 
         void Pose(float amount)
         {
-            float s = Mathf.Sin(phase) * 32f * amount;
-            if (legL == null) return;
-            legL.localRotation = Quaternion.Euler(s, 0, 0); legR.localRotation = Quaternion.Euler(-s, 0, 0);
-            armL.localRotation = Quaternion.Euler(-s * 0.8f, 0, 0); armR.localRotation = Quaternion.Euler(s * 0.8f, 0, 0);
-            body.localPosition = new Vector3(0, Mathf.Abs(Mathf.Cos(phase)) * 0.04f * amount, 0);
+            float swing = Mathf.Cos(phase * 2f * Mathf.PI);
+            float bob = Mathf.Lerp(0.045f, 0.03f * (1f - swing * swing), amount);
+            body.localPosition = Vector3.up * (bob * height);
+            PoseLeg(legL, phase, amount, bob);
+            PoseLeg(legR, Mathf.Repeat(phase + 0.5f, 1f), amount, bob);
+            armL.localRotation = Quaternion.Euler(swing * 19f * amount, 0, 0);
+            armR.localRotation = Quaternion.Euler(-swing * 19f * amount, 0, 0);
+        }
+
+        // Durante el apoyo, el pie recorre hacia atrás la misma distancia que
+        // avanza la cadera. Resolver muslo y tibia para mantener la suela plana.
+        static void PoseLeg(Leg leg, float t, float amount, float bob)
+        {
+            float swing = Mathf.Clamp01(2f * t - 1f);
+            float forward = (t <= 0.5f ? 0.25f - t : -0.25f * Mathf.Cos(swing * Mathf.PI)) * Stride * amount;
+            float drop = Hip + bob - Ankle - 0.115f * amount * Mathf.Sin(swing * Mathf.PI);
+            float reach = Mathf.Sqrt(forward * forward + drop * drop);
+            float bend = Mathf.Acos(Mathf.Clamp01(reach / (2f * Bone))) * Mathf.Rad2Deg;
+            float tilt = -Mathf.Atan2(forward, drop) * Mathf.Rad2Deg;
+            leg.thigh.localRotation = Quaternion.Euler(tilt - bend, 0, 0);
+            leg.shin.localRotation = Quaternion.Euler(2f * bend, 0, 0);
+            leg.shoe.localRotation = Quaternion.Euler(-tilt - bend, 0, 0);
         }
 
         /// <summary>¿Está el peatón dentro de la calzada (o a punto de bajar) en este paso?</summary>

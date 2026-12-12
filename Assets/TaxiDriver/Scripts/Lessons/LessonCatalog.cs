@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace TaxiDriver
 {
-    public enum LessonKind { StopInBox, Slalom, Reverse, Route, LaneChange, Exam }
+    public enum LessonKind { StopInBox, Slalom, Reverse, Route, LaneChange, Exam, FreeDrive }
 
     public class LessonDef
     {
@@ -26,6 +26,14 @@ namespace TaxiDriver
     {
         public const int PassScore = 80;
         public static readonly List<LessonDef> All = new List<LessonDef>();
+
+        // Fuera del catálogo puntuado. Los nodos sitúan el coche y los cruces peatonales.
+        public static readonly LessonDef FreeDrive = new LessonDef
+        {
+            id = "free", kind = LessonKind.FreeDrive, titleKey = "home.free",
+            route = R(2, 2, 3, 2, 4, 2, 4, 3, 3, 3, 2, 3, 2, 2, 2, 1, 3, 1, 3, 2),
+            pedestrians = true, trafficCars = 14, followDistance = true
+        };
 
         static LessonCatalog()
         {

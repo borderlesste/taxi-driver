@@ -32,16 +32,54 @@ namespace TaxiDriver
                 {
                     float n = Fbm(x * 0.05f, y * 0.05f);
                     float grain = Compat.Hash01(x, y, 3);
-                    float v = 0.24f + n * 0.10f + (grain - 0.5f) * 0.09f;
+                    float v = 0.23f + n * 0.13f + (grain - 0.5f) * 0.14f;
                     if (grain > 0.985f) v += 0.12f; // gravilla clara
                     float patch = Fbm(x * 0.006f + 4f, y * 0.006f, 2);
-                    v *= 0.9f + patch * 0.2f;
+                    v *= 0.78f + patch * 0.44f;
                     byte b = (byte)(Mathf.Clamp01(v) * 255);
                     px[y * S + x] = new Color32(b, b, (byte)Mathf.Min(255, b + 3), 255);
                 }
             t.SetPixels32(px); t.Apply(true, true);
             cache["asphalt"] = t;
             return t;
+        }
+
+        public static Texture2D AggregateNormal()
+        {
+            const string key = "aggregateNormal";
+            if (cache.TryGetValue(key, out var t)) return t;
+            const int S = 256;
+            t = New(S, S, true, true);
+            var px = new Color32[S * S];
+            // Diferencias centrales periódicas. RG codifica XY, alfa 1 para URP en móvil.
+            float H(int x, int y) => Compat.Hash01(x & (S - 1), y & (S - 1), 3);
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    var n = new Vector3(H(x-1,y) - H(x+1,y), H(x,y-1) - H(x,y+1), 3.8f).normalized;
+                    px[y * S + x] = new Color((1 + n.x) * 0.5f, (1 + n.y) * 0.5f, (1 + n.z) * 0.5f);
+                }
+            t.SetPixels32(px); t.Apply(true, true);
+            return cache[key] = t;
+        }
+
+        public static Texture2D Foliage()
+        {
+            const string key = "foliage";
+            if (cache.TryGetValue(key, out var t)) return t;
+            const int S = 128;
+            t = New(S, S);
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++)
+                {
+                    float fleck = Compat.Hash01(x, y, 17);
+                    float leaf = Fbm(x * 0.13f, y * 0.13f, 3) + (fleck - 0.5f) * 0.36f;
+                    float light = Mathf.Clamp01(leaf * 1.6f + 0.5f * y / S - 0.3f);
+                    px[y * S + x] = Color.Lerp(new Color(0.14f, 0.24f, 0.22f), new Color(1f, 0.98f, 0.75f), light);
+                }
+            t.SetPixels32(px); t.Apply(true, true);
+            return cache[key] = t;
         }
 
         public static Texture2D Concrete(float baseV = 0.62f, string key = "concrete", int tile = 0)
@@ -119,9 +157,14 @@ namespace TaxiDriver
                         float refl = Mathf.Clamp01((fy - y0) / winH * 0.8f + (fx - x0) * 0.3f);
                         c = Color.Lerp(glassA, glassB, refl * 0.7f + r * 0.3f);
                         if (r > 0.82f) c = Color.Lerp(c, new Color(0.95f, 0.85f, 0.6f), 0.35f); // cortinas/luz
+                        // Persiana a distinta altura por ventana, reflejo y sombra del dintel.
+                        if (style != 2 && r < 0.42f && fy > 0.55f - r * 0.65f)
+                            c = Color.Lerp(c, wall, y % 3 == 0 ? 0.28f : 0.52f);
+                        if (fy > 1f - y0 - 0.07f || fx < x0 + 0.045f) c *= 0.65f;
                         if (Mathf.Abs(fx - 0.5f) < 0.015f) c = frame;
                     }
-                    else if (inFrame) c = frame;
+                    else if (inFrame) c = fy < y0 ? Color.Lerp(frame, wall, 0.7f) : frame;
+                    else if (style == 1 && (y % 4 == 0 || (x + (y / 4 % 2) * 5) % 10 == 0)) c *= 1.12f;
                     if (fy < 0.04f) c *= 0.8f; // línea de forjado
                     px[y * W + x] = c;
                 }
@@ -148,7 +191,11 @@ namespace TaxiDriver
                     else if (fy > 0.08f && fy < 0.74f && fx > 0.06f && fx < 0.94f)
                     {
                         c = Color.Lerp(new Color(0.18f, 0.22f, 0.26f), new Color(0.6f, 0.65f, 0.7f), fy * 0.6f + fx * 0.2f);
-                        if (fx > 0.4f && fx < 0.6f && fy < 0.65f) c = new Color(0.12f, 0.12f, 0.13f); // puerta
+                        if (fy < 0.31f) c *= 0.78f;
+                        if (fx > 0.4f && fx < 0.6f && fy < 0.65f) c = new Color(0.12f, 0.15f, 0.17f);
+                        if (x % 32 < 2 || y == 79) c = new Color(0.11f, 0.12f, 0.13f);
+                        if (y > 84 && y < 87 && x % 32 > 6 && x % 32 < 26) c = new Color(0.95f, 0.84f, 0.64f);
+                        if (fy > 0.69f) c *= 0.64f;
                     }
                     px[y * W + x] = c;
                 }

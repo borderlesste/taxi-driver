@@ -197,8 +197,10 @@ namespace TaxiDriver.EditorTools
             PlayerSettings.productName = "Taxi-Driver";
             if (string.IsNullOrEmpty(PlayerSettings.bundleVersion) || PlayerSettings.bundleVersion == "0.1") PlayerSettings.bundleVersion = "0.1.0";
             var android = NamedBuildTarget.Android;
-            if (PlayerSettings.GetApplicationIdentifier(android).StartsWith("com.DefaultCompany") || string.IsNullOrEmpty(PlayerSettings.GetApplicationIdentifier(android)))
-                PlayerSettings.SetApplicationIdentifier(android, "com.taxidriver.app");
+            // Mismo identificador de la versión 15, también al regenerar ProjectSettings en CI.
+            if (Application.isBatchMode || string.IsNullOrEmpty(PlayerSettings.GetApplicationIdentifier(android)) ||
+                PlayerSettings.GetApplicationIdentifier(android).StartsWith("com.DefaultCompany"))
+                PlayerSettings.SetApplicationIdentifier(android, "com.TaxiDriver.TaxiDriver");
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
@@ -211,7 +213,7 @@ namespace TaxiDriver.EditorTools
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLES3 });
-            PlayerSettings.Android.forceInternetPermission = true;
+            PlayerSettings.Android.forceInternetPermission = false;
             PlayerSettings.SplashScreen.backgroundColor = new Color(0.055f, 0.067f, 0.086f);
 
             // El manejador de entrada (activeInputHandler) no se cambia aquí: el editor solo lo aplica
@@ -226,6 +228,11 @@ namespace TaxiDriver.EditorTools
             if (!File.Exists(ScenePath))
             {
                 var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                // Incluir la variante FOG_LINEAR para la ciudad que se crea en tiempo de ejecución.
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.Linear;
+                RenderSettings.fogStartDistance = 48f;
+                RenderSettings.fogEndDistance = 540f;
                 // La app crea todo en tiempo de ejecución (App.cs). Solo dejamos una cámara de arranque.
                 var cam = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
                 cam.tag = "MainCamera";

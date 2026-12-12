@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 namespace TaxiDriver
@@ -50,7 +51,7 @@ namespace TaxiDriver
         public int streakDays;
         public List<LessonRecord> lessons = new List<LessonRecord>();
         public List<AttemptRecord> history = new List<AttemptRecord>();
-        public List<string> certificates = new List<string>(); // "vehiculo|fecha"
+        public List<string> certificates = new List<string>(); // "vehiculo|fecha[|puntuación]"
     }
 
     public static class SaveSystem
@@ -60,16 +61,59 @@ namespace TaxiDriver
 
         public static void Load()
         {
-            var json = PlayerPrefs.GetString(Key, "");
-            if (!string.IsNullOrEmpty(json))
+            if (!TryDecode(PlayerPrefs.GetString(Key, ""), out var data))
+                Debug.LogWarning("No se pudo leer la partida local. Se usan valores iniciales.");
+            Data = data;
+        }
+
+        /// <summary>Lee datos v1 en memoria, sin consultar ni sobrescribir las preferencias del dispositivo.</summary>
+        public static bool TryDecode(string json, out PlayerData data)
+        {
+            data = new PlayerData();
+            if (string.IsNullOrEmpty(json)) return true;
+            // Conservar los valores iniciales de campos ausentes en partidas antiguas.
+            try { JsonUtility.FromJsonOverwrite(json, data); }
+            catch (ArgumentException)
             {
-                try { Data = JsonUtility.FromJson<PlayerData>(json); }
-                catch (Exception e) { Debug.LogWarning("Datos guardados dañados, se reinician: " + e.Message); }
+                data = new PlayerData();
+                return false;
             }
-            if (Data == null) Data = new PlayerData();
-            if (Data.lessons == null) Data.lessons = new List<LessonRecord>();
-            if (Data.history == null) Data.history = new List<AttemptRecord>();
-            if (Data.certificates == null) Data.certificates = new List<string>();
+            if (!data.registered || !AccountService.TrySetProfile(data, data.displayName, data.email))
+                AccountService.ClearProfile(data);
+            if (!ValidVehicle(data.vehicle)) data.vehicle = (int)VehicleKind.CarAutomatic;
+            if (!Enum.IsDefined(typeof(ControlMode), data.controlMode)) data.controlMode = (int)ControlMode.TouchWheel;
+            if (!Enum.IsDefined(typeof(GraphicsQuality), data.graphics)) data.graphics = (int)GraphicsQuality.Medium;
+            if (!(data.tiltSensitivity >= 0.7f && data.tiltSensitivity <= 1.4f)) data.tiltSensitivity = 1f;
+            if (data.language != "es" && data.language != "en") data.language = "";
+
+            data.lessons ??= new List<LessonRecord>();
+            data.history ??= new List<AttemptRecord>();
+            data.certificates ??= new List<string>();
+            data.lessons.RemoveAll(r => r == null || !ValidRecord(r.lessonId, r.vehicle, r.bestScore));
+            data.history.RemoveAll(r => r == null || !ValidRecord(r.lessonId, r.vehicle, r.score));
+            data.certificates.RemoveAll(c => !ValidCertificate(c));
+            if (data.history.Count > 100) data.history.RemoveRange(100, data.history.Count - 100);
+            foreach (var r in data.lessons) r.stars = StarsFor(r.bestScore);
+            foreach (var r in data.history)
+            {
+                r.passed = r.score >= LessonCatalog.PassScore;
+                if (r.dateIso != null && (r.dateIso.Length > 40 || r.dateIso.Contains("<"))) r.dateIso = "";
+            }
+            return true;
+        }
+
+        static bool ValidVehicle(int v) => Enum.IsDefined(typeof(VehicleKind), v);
+
+        static bool ValidRecord(string id, int v, int score) =>
+            ValidVehicle(v) && score >= 0 && score <= 100 && LessonCatalog.Get(id) != null;
+
+        static bool ValidCertificate(string certificate)
+        {
+            if (string.IsNullOrEmpty(certificate) || certificate.Length > 16) return false;
+            var fields = certificate.Split('|');
+            if (fields.Length < 2 || fields.Length > 3 || !int.TryParse(fields[0], out var v) || !ValidVehicle(v)) return false;
+            if (!DateTime.TryParseExact(fields[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return false;
+            return fields.Length == 2 || (int.TryParse(fields[2], out var score) && score >= LessonCatalog.PassScore && score <= 100);
         }
 
         public static void Save()

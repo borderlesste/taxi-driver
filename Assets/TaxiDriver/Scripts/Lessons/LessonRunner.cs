@@ -105,7 +105,7 @@ namespace TaxiDriver
             if (lesson.parkedObstacle && lesson.route != null && lesson.route.Length > 2)
                 TrafficManager.SpawnBrokenCar(lesson.route[1], lesson.route[2], CityLayout.Pitch * 0.5f);
 
-            CreateGuides();
+            if (lesson.kind != LessonKind.FreeDrive) CreateGuides();
             Running = true;
             UpdateInstruction();
         }
@@ -162,6 +162,11 @@ namespace TaxiDriver
                     var d0 = CityLayout.Dir(r[0], r[1]);
                     spawn = CityLayout.LanePoint(r[0], r[1], CityLayout.HalfAlong(r[0], d0) + 10f);
                     rot = Quaternion.LookRotation(d0);
+                    if (l.kind == LessonKind.FreeDrive)
+                    {
+                        InstructionKey = "home.free";
+                        break;
+                    }
                     routePoints.Add(spawn);
                     for (int k = 1; k < r.Length - 1; k++)
                     {
@@ -272,7 +277,7 @@ namespace TaxiDriver
             CheckPedestrians(pos, kmh);
             CheckFollowing(pos, kmh, dt);
             CheckCones();
-            UpdateGuides(pos);
+            if (Lesson.kind != LessonKind.FreeDrive) UpdateGuides(pos);
         }
 
         void CheckCheckpoints(Vector3 pos, float kmh, float dt)
@@ -459,7 +464,7 @@ namespace TaxiDriver
             if (other.GetComponentInParent<Pedestrian>() != null)
             {
                 Fault("penalty.pedestrian_hit", 40, 0f);
-                Finish(true);
+                if (Lesson.kind != LessonKind.FreeDrive) Finish(true);
                 return;
             }
             if (other.GetComponentInParent<Cone>() != null) return;
@@ -475,9 +480,10 @@ namespace TaxiDriver
             if (!Running) return false;
             if (cool > 0f && cooldown.TryGetValue(key, out var until) && Time.time < until) return false;
             if (cool > 0f) cooldown[key] = Time.time + cool;
+            if (Lesson.kind == LessonKind.FreeDrive) points = 0;
             Score = Mathf.Max(0, Score - points);
             var p = new Penalty { key = key, points = points, time = Elapsed, where = Vehicle != null ? Vehicle.transform.position : Vector3.zero };
-            result.penalties.Add(p);
+            if (points > 0) result.penalties.Add(p);
             OnPenalty?.Invoke(p);
             if (App.Settings.vibration) Haptics.Pulse();
             return true;
@@ -487,12 +493,14 @@ namespace TaxiDriver
         {
             if (cpIndex >= checkpoints.Count) { beacon.SetActive(false); arrow.SetActive(false); return; }
             var target = checkpoints[cpIndex].pos;
-            beacon.transform.position = target + Vector3.up * 8f;
-            beacon.transform.localScale = new Vector3(checkpoints[cpIndex].radius * 1.2f, 8f, checkpoints[cpIndex].radius * 1.2f);
+            // Marca baja sobre el pavimento. No cubrir semáforos ni peatones con un pilar.
+            beacon.transform.position = target + Vector3.up * 0.045f;
+            float diameter = Mathf.Min(4.2f, checkpoints[cpIndex].radius * 1.4f);
+            beacon.transform.localScale = new Vector3(diameter, 0.025f, diameter);
             var to = target - pos; to.y = 0;
             var fwd = Vehicle.transform.forward; fwd.y = 0;
             arrow.SetActive(to.magnitude > 6f);
-            arrow.transform.position = pos + fwd.normalized * 7f + Vector3.up * 2.6f;
+            arrow.transform.position = new Vector3(pos.x, 0.085f, pos.z) + fwd.normalized * (checkpoints[cpIndex].requireReverse ? -7f : 7f);
             if (to.sqrMagnitude > 0.01f)
                 arrow.transform.rotation = Quaternion.Slerp(arrow.transform.rotation, Quaternion.LookRotation(to.normalized), Time.deltaTime * 6f);
             float pulse = 1f + Mathf.Sin(Time.time * 4f) * 0.08f;
@@ -515,6 +523,9 @@ namespace TaxiDriver
 
         void OnDestroy()
         {
+            // Destroy se difiere al fin de cuadro. Al reiniciar puede haber ya otro conductor.
+            if (Vehicle != null && TrafficCar.PlayerVehicle != Vehicle.transform) return;
+            if (App.Instance != null && App.Instance.Runner != null && App.Instance.Runner != this) return;
             TrafficManager.Clear();
             TrafficCar.PlayerVehicle = null;
         }

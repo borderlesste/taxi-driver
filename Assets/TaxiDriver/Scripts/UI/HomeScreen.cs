@@ -10,7 +10,7 @@ namespace TaxiDriver
     {
         public static VisualElement Build(UIRoot ui, Tab active)
         {
-            var nav = HRow(0).Size(null, 72).Bg(Theme.Hex("#12151B"));
+            var nav = HRow(0).Size(null, 62).NoShrink().Bg(Theme.Hex("#12151B"));
             nav.style.borderTopWidth = 1; nav.style.borderTopColor = Theme.Hex("#222834");
             foreach (var (tab, icon, key) in new[] { (Tab.Home, "home", "nav.home"), (Tab.Signs, "warning", "nav.signs"), (Tab.Profile, "user", "nav.profile"), (Tab.Settings, "gear", "nav.settings") })
             {
@@ -47,7 +47,7 @@ namespace TaxiDriver
             var c = Column(0);
 
             // barra superior
-            var top = HRow(10).Pad(16, 20);
+            var top = HRow(10).Pad(10, 20).NoShrink();
             var chip = HRow(8).Pad(0, 14).Size(null, 44).Radius(12).Bg(Theme.Surface);
             chip.Kids(Icon(Common.VehicleIcon(v), 20, Theme.Accent), Text(Common.VehicleName(v), 14, Theme.Text, Weight.Medium), Icon("chevron_down", 14, Theme.TextDim));
             chip.OnClick(() => ui.Push(new VehicleScreen()));
@@ -56,12 +56,25 @@ namespace TaxiDriver
             top.Kids(chip, Spacer(), streak, stars);
             c.Kids(top);
 
+            // La cámara del menú muestra la avenida de la simulación, sin descargar imágenes.
+            var free = new VisualElement().Size(null, 138).NoShrink().Radius(16).Margin(0, 20, 12, 20).Bg(Theme.Surface);
+            free.style.overflow = Overflow.Hidden;
+            var scene = new VisualElement().Absolute(0, 0, 0, 0);
+            scene.style.backgroundImage = new StyleBackground(Background.FromRenderTexture(App.Instance.Camera.PreviewCity()));
+            var action = HRow(12).Absolute(0, null, 0, 0).Pad(8, 14).Bg(new Color(0.035f, 0.045f, 0.065f, 0.86f));
+            action.Kids(Column(1).Grow().Kids(Text(L("home.free"), 18, Theme.Text, Weight.Bold),
+                Text(L("home.practice"), 12, Theme.TextDim)),
+                new VisualElement().Size(38, 38).Radius(19).Bg(Theme.Accent).Center().Kids(Icon("play", 17, Theme.AccentDark)));
+            free.Kids(scene, action);
+            free.OnClick(() => App.Instance.StartLesson(LessonCatalog.FreeDrive));
+            c.Kids(free);
+
             // siguiente lección
             var next = LessonCatalog.NextFor(v);
             var list = LessonCatalog.For(v);
             int idx = list.IndexOf(next);
             bool allDone = SaveSystem.IsPassed(LessonCatalog.All[LessonCatalog.All.Count - 1].id, v);
-            var hero = HRow(14).Pad(16).Radius(18).Bg(Theme.Accent).Margin(0, 20, 0, 20);
+            var hero = HRow(14).Pad(12, 16).NoShrink().Radius(16).Bg(Theme.Accent).Margin(0, 20, 0, 20);
             var hc = Column(4).Grow();
             hc.Kids(
                 Text(allDone ? L("home.all_done") : L("home.next", idx + 1, list.Count).ToUpperInvariant(), 12, Theme.AccentDark, Weight.Bold),
@@ -75,6 +88,8 @@ namespace TaxiDriver
 
             // lista de lecciones
             var sv = Common.Scroll(10);
+            sv.style.flexBasis = 0;
+            sv.style.minHeight = 0;
             sv.style.marginTop = 10;
             for (int i = 0, num = 0; i < LessonCatalog.All.Count; i++)
             {
@@ -105,7 +120,7 @@ namespace TaxiDriver
             // espacio para anuncio
             if (!App.Settings.adsRemoved)
             {
-                var ad = HRow(0).Size(null, 56).Radius(12).Border(1, Theme.Hex("#3A4252")).Pad(0, 14).Margin(6, 20, 10, 20);
+                var ad = HRow(0).Size(null, 38).NoShrink().Radius(12).Border(1, Theme.Hex("#3A4252")).Pad(0, 14).Margin(6, 20, 10, 20);
                 ad.style.justifyContent = Justify.SpaceBetween;
                 ad.Kids(Text(L("home.ad_space"), 12, Theme.TextDim), Text(L("home.remove_ads"), 13, Theme.Accent, Weight.Bold).OnClick(() => ui.Push(new RemoveAdsScreen())));
                 c.Kids(ad);

@@ -71,7 +71,7 @@ namespace TaxiDriver
             E("welcome.f2", "Lecciones con puntuación y examen final", "Scored lessons and a final exam");
             E("welcome.f3", "Normas internacionales de tráfico", "International traffic rules");
             E("register.title", "Crea tu cuenta", "Create your account");
-            E("register.body", "Es opcional. Sirve para guardar tu historial y tus certificados.", "It's optional. It keeps your history and certificates.");
+            E("register.body", "El nombre y el correo se guardan solo en este dispositivo. Como invitado también conservas tu progreso.", "Your name and email stay on this device. Your progress is also saved if you play as a guest.");
             E("register.name", "Nombre", "Name");
             E("register.email", "Correo", "Email");
             E("register.note", "Puedes usar la app sin cuenta.", "You can use the app without an account.");
@@ -100,6 +100,10 @@ namespace TaxiDriver
 
             // ---------- inicio ----------
             E("home.next", "Lección {0} de {1}", "Lesson {0} of {1}");
+            E("home.free", "Conducción libre", "Free drive");
+            E("home.practice", "Ciudad · Sin puntuación", "City · Unscored");
+            E("hud.free", "PRÁCTICA", "PRACTICE");
+            E("hud.exit", "Volver al inicio", "Back to home");
             E("home.all_done", "¡CURSO COMPLETADO!", "COURSE COMPLETE!");
             E("home.minutes", "{0} min", "{0} min");
             E("home.ad_space", "Espacio publicitario", "Advertisement");

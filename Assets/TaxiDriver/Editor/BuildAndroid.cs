@@ -13,9 +13,9 @@ namespace TaxiDriver.EditorTools
     /// Desde la línea de comandos (CI):
     ///   Unity -batchmode -quit -projectPath . -buildTarget Android -executeMethod TaxiDriver.EditorTools.BuildAndroid.Build
     ///         [-tdBoth] [-aab] [-tdVersionCode N] [-tdVersionName X.Y.Z]
-    ///         [-tdKeystore ruta -tdKeystorePass ... -tdKeyAlias ... -tdKeyAliasPass ...]
+    ///         [-tdChecks] [-tdSigningDir directorio]
     /// Resultado: Builds/TaxiDriver.apk y/o Builds/TaxiDriver.aab.
-    /// Sin -tdKeystore se firma con la llave de depuración (sirve para probar, no para Google Play).
+    /// Sin -tdSigningDir ni -tdKeystore se firma con la llave de depuración (solo para probar).
     /// </summary>
     public static class BuildAndroid
     {
@@ -36,6 +36,13 @@ namespace TaxiDriver.EditorTools
         static void Run(bool aab, bool both, bool exitOnFinish)
         {
             ProjectSetup.Run();
+            if (HasArg("-tdChecks"))
+            {
+                DynamicsChecks.Run();
+                Debug.Log("DynamicsChecks OK");
+                TrafficChecks.Run();
+                SaveChecks.Run();
+            }
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
                 EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
             ApplyVersionAndSigning();
@@ -72,20 +79,29 @@ namespace TaxiDriver.EditorTools
             string name = Arg("-tdVersionName");
             if (!string.IsNullOrEmpty(name)) PlayerSettings.bundleVersion = name;
 
-            string ks = Arg("-tdKeystore");
-            if (!string.IsNullOrEmpty(ks) && File.Exists(ks))
+            string dir = Arg("-tdSigningDir");
+            if (HasArg("-tdSigningDir") || HasArg("-tdKeystore"))
             {
+                if (HasArg("-tdSigningDir") && string.IsNullOrWhiteSpace(dir))
+                    throw new InvalidOperationException("Falta el directorio de firma.");
+                // Compatibilidad con el método local anterior. CI usa exclusivamente los archivos efímeros.
+                string ks = dir == null ? Arg("-tdKeystore") : Path.Combine(dir, "upload.keystore");
+                string Read(string file, string legacy) => dir == null ? Arg(legacy) : File.ReadAllText(Path.Combine(dir, file));
+                string storePass = Read("store", "-tdKeystorePass");
+                string alias = Read("alias", "-tdKeyAlias");
+                string aliasPass = Read("pass", "-tdKeyAliasPass");
+                if (!File.Exists(ks) || string.IsNullOrEmpty(storePass) || string.IsNullOrEmpty(alias) || string.IsNullOrEmpty(aliasPass))
+                    throw new InvalidOperationException("Configuración de firma incompleta. Se cancela la compilación.");
                 PlayerSettings.Android.useCustomKeystore = true;
                 PlayerSettings.Android.keystoreName = Path.GetFullPath(ks);
-                PlayerSettings.Android.keystorePass = Arg("-tdKeystorePass");
-                PlayerSettings.Android.keyaliasName = Arg("-tdKeyAlias");
-                PlayerSettings.Android.keyaliasPass = Arg("-tdKeyAliasPass");
+                PlayerSettings.Android.keystorePass = storePass;
+                PlayerSettings.Android.keyaliasName = alias;
+                PlayerSettings.Android.keyaliasPass = aliasPass;
                 Debug.Log("Taxi-Driver: firmando con la llave de publicación.");
             }
             else
             {
                 PlayerSettings.Android.useCustomKeystore = false;
-                if (!string.IsNullOrEmpty(ks)) Debug.LogWarning("Taxi-Driver: no se encontró la llave " + ks + "; se usa la de depuración.");
             }
             Debug.Log($"Taxi-Driver: versión {PlayerSettings.bundleVersion} (código {PlayerSettings.Android.bundleVersionCode}).");
         }

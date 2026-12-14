@@ -12,7 +12,7 @@ namespace TaxiDriver.EditorTools
             var model = Resources.Load<GameObject>("Models/MareaGT");
             if (model == null) throw new InvalidOperationException("Falta el modelo Marea GT importado.");
             var missing = new HashSet<string> { "Body", "Trim", "Black", "Carbon", "Glass", "Alloy", "Lens",
-                "Seats", "Inlay", "Steering", "SteeringTrim", "Mark", "Gauge", "Tail", "Brake", "DRL", "Beam",
+                "Seats", "Inlay", "Steering", "SteeringTrim", "Mark", "Gauge", "Mirror", "Tail", "Brake", "DRL", "Beam",
                 "Reverse", "IndicatorL", "IndicatorR", "Blue" };
             foreach (var r in model.GetComponentsInChildren<MeshRenderer>(true))
             {

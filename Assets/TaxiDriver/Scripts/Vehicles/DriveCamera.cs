@@ -14,6 +14,7 @@ namespace TaxiDriver
         Vector3 vel;
         float orbitAngle;
         bool lookBack;
+        public bool LookingBack => lookBack;
         float gazeYaw;
         Vector3 driverEye;
         RenderTexture preview;
@@ -172,7 +173,7 @@ namespace TaxiDriver
                 // El Car Concept tiene volante central y un techo bajo. Situar los ojos
                 // con respecto a su columna, no al asiento de un sedán genérico.
                 var column = target.InverseTransformPoint(v.steeringVisual.position);
-                driverEye = v.spec.isMarea ? new Vector3(column.x, 1.017f, -.316f) :
+                driverEye = v.spec.isMarea ? new Vector3(column.x, 1.025f, -.262f) :
                     column + new Vector3(0, 0.445f, -0.78f);
             }
             if (mode == CameraMode.Orbit) mode = CameraMode.Chase;
@@ -221,8 +222,10 @@ namespace TaxiDriver
                 case CameraMode.Hood:
                 {
                     float sign = lookBack ? -1f : 1f;
-                    var p = t.TransformPoint(bike ? new Vector3(0, 1.25f, sign * 0.75f) : new Vector3(0, 1.13f, sign * 1.56f));
-                    return (p, Quaternion.LookRotation(t.forward * sign, Vector3.up) * Quaternion.Euler(5f, 0, 0));
+                    bool hood = !lookBack && vehicle.spec.isMarea;
+                    var p = t.TransformPoint(bike ? new Vector3(0, 1.25f, sign * 0.75f) :
+                        hood ? new Vector3(0, 1.074f, .74f) : new Vector3(0, 1.13f, sign * 1.56f));
+                    return (p, Quaternion.LookRotation(t.forward * sign, Vector3.up) * Quaternion.Euler(hood ? 2f : 5f, 0, 0));
                 }
                 default:
                 {

@@ -16,12 +16,13 @@ namespace TaxiDriver.EditorTools
             var sample = new PlayerData
             {
                 registered = true, displayName = "  María Test  ", email = " prueba@example.invalid ",
-                vehicle = 2, graphics = 2, controlMode = 1, tiltSensitivity = 1.4f, adsRemoved = true
+                vehicle = 2, graphics = 2, controlMode = 1, tiltSensitivity = 1.4f, adsRemoved = true, useConcept = true
             };
             sample.lessons.Add(new LessonRecord { lessonId = "l01", vehicle = 2, bestScore = 95, attempts = 3 });
             sample.certificates.Add("2|2026-01-01");
             sample.certificates.Add("2|2026-01-01|100");
             var saved = Read(sample);
+            Check(!old.useConcept && saved.useConcept, "selección del garaje y partida anterior");
             Check(saved.registered && saved.displayName == "María Test" && saved.email == "prueba@example.invalid", "perfil");
             Check(saved.lessons.Count == 1 && saved.lessons[0].attempts == 3 && saved.lessons[0].stars == 3 &&
                 saved.certificates.Count == 2 && saved.vehicle == 2 && saved.tiltSensitivity == 1.4f, "datos v1");

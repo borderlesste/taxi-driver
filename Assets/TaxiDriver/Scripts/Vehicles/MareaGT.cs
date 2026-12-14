@@ -28,6 +28,16 @@ namespace TaxiDriver
             foreach (var r in body.GetComponentsInChildren<MeshRenderer>(true))
             {
                 var part = r.name;
+                if (part == "Gauge" || part == "Mirror")
+                {
+                    r.enabled = false;
+                    if (lights.vehicle != null)
+                    {
+                        var panel = parent.GetComponent<CockpitInstruments>() ?? parent.gameObject.AddComponent<CockpitInstruments>();
+                        panel.Bind(lights.vehicle, r, part == "Gauge");
+                    }
+                    continue;
+                }
                 r.sharedMaterial = car.Finish(part, lights);
                 if (part == "Steering" || part == "SteeringTrim" || part == "Mark")
                     r.transform.SetParent(steering, true);
@@ -83,7 +93,6 @@ namespace TaxiDriver
                 case "IndicatorL": case "IndicatorR":
                     return Lamp(new Color(.42f, .135f, .009f), Color.black, part == "IndicatorL" ? lights.left : lights.right);
                 case "Blue": return Lamp(new Color(.01f, .07f, .7f), new Color(.01f, .085f, 2.6f));
-                case "Gauge": return Lamp(new Color(.34f, .62f, .76f), new Color(.31f, .75f, 1));
                 default: return MaterialFactory.Lit(new Color(.026f, .033f, .039f), .21f);
             }
         }

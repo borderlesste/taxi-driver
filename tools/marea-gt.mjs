@@ -22,7 +22,7 @@ const palette={
  Tail:[0xcd140c,.18,.23,0xff1807], Brake:[0xb30508,.15,.23,0xff1006],
  DRL:[0xdcf6ff,.28,.18,0xd6eeff], Beam:[0xe0f0f5,.55,.2,0xc9e2ff],
  Reverse:[0x79848c,.62,.25], IndicatorL:[0x632407,.25,.33], IndicatorR:[0x632407,.25,.33],
- Blue:[0x124dde,.3,.4,0x155fff], Gauge:[0x90daff,.33,.34,0xa4e4ff],
+ Blue:[0x124dde,.3,.4,0x155fff], Gauge:[0x101b24,.33,.34], Mirror:[0x384453,.38,.19],
  Steering:[0x1b1c20,.2,.52], SteeringTrim:[0x69727a,.79,.28], Mark:[0xff6500,.3,.3]
 };
 const sets=new Map();
@@ -298,12 +298,47 @@ for(const s of [-1,1]) {
 box('Carbon',[0,.408,-2.293],[.469,.157,.024]);
 // Cockpit. Interior faces are separate from the one-sided exterior glass.
 box('Seats',[0,.317,.055],[1.6,.085,1.85]);
-box('Trim',[0,.614,.662],[1.46,.163,.434]);
+// Rolled dashboard pad, leather seam, air registers and an instrument binnacle.
+box('Trim',[0,.591,.67],[1.46,.111,.434]);
+grid('Seats',24,12,(u,v)=>{
+ const t=u*2-1;
+ return [.769*t,.627+.105*sin(v*PI*.84)+.031*t*t,.399+.521*v-.075*t*t];
+},[0,1,-1]);
+grid('Seats',24,2,(u,v)=>{
+ const t=u*2-1;
+ return [.769*t,.605+.05*v+.031*t*t,.398+.023*v-.075*t*t];
+},R);
+pipe('Inlay',range(32,-1,1).map(t=>[.766*t,.651+.031*t*t,.417-.075*t*t]),.0035);
+for(const s of [-1,1]) {
+ // Seal the cowl up to the bottom of the windshield, beyond the upper dash.
+ grid('Trim',20,6,(u,v)=>mix([s*.767*u,.706+.016*u*u,.714],center(s,.975,u),v),[0,1,-.3]);
+ grid('Seats',10,3,(u,v)=>mix([s*.764,.681,.784],windowSide(s,.975,u),v),[-s,1,0]);
+}
+for(const x of [-.673,-.073,.073,.673]){
+ const z=.381-.078*x*x;
+ box('Alloy',[x,.638,z],[.108,.057,.018]);
+ box('Black',[x,.638,z-.004],[.101,.052,.022]);
+ for(let j=-1;j<=1;j++)box('Trim',[x,.638+.012*j,z-.018],[.091,.004,.009]);
+}
 box('Black',[0,.551,.568],[1.494,.249,.239]);
 box('Inlay',[0,.614,.437],[1.46,.014,.019]);
-box('Carbon',[-.366,.705,.442],[.413,.131,.044]);
-box('Black',[-.366,.705,.415],[.391,.108,.018]);
-for(let i=0;i<19;i++)box(i<15?'Gauge':'Inlay',[-.52+i*.017,.717+.015*cos((i-9)*.25),.401],[.011,.019,.006]);
+box('Trim',[-.366,.74,.454],[.412,.172,.076]);
+box('Black',[-.366,.768,.412],[.381,.108,.018]);
+grid('Gauge',1,1,(u,v)=>[lerp(-.548,-.184,u),.73+.088*v,.401],R,(u,v)=>[u,1-v]);
+grid('Carbon',24,8,(u,v)=>{
+ const t=2*u-1;return [-.366+.225*t,.849-.035*pow(t,6)-.114*v*v,.36+.259*v+.046*t*t];
+},[0,1,-.3]);
+// The inside roof and windscreen surround form one continuous frame.
+grid('Seats',24,8,(u,v)=>{
+ const t=2*u-1,z=lerp(-.52,-.046,v);
+ return [.647*t,high(z)-.043-.044*t*t,z];
+},D);
+grid('Trim',24,2,(u,v)=>{
+ const t=2*u-1;return [.647*t,high(-.046)-.043-.044*t*t-.013*v,-.046+.014*v];
+},[0,-1,1]);
+rod('Trim',[-.091,1.127,-.045],[-.091,1.088,.151],.012,.008,10);
+box('Trim',[-.091,1.061,.193],[.22,.066,.019]);
+grid('Mirror',1,1,(u,v)=>[lerp(-.194,.012,u),1.034+.054*v,.182],R,(u,v)=>[1-u,1-v]);
 box('Trim',[0,.427,.016],[.24,.23,1.1]);
 for(const s of [-1,1]){
  const rot=([x,y,z])=>[x,y*.981+z*.194,z*.981-y*.194];
@@ -312,8 +347,13 @@ for(const s of [-1,1]){
  box('Seats',[mid,.683,-.525],[.459,.644,.117],rot);
  box('Black',[mid,.963,-.576],[.271,.176,.106],rot);
  for(const b of [-1,1])box('Inlay',[mid+.205*b,.669,-.479],[.043,.476,.108],rot);
- // Solid inside pillar at the edge of the driver's field of view.
- pipe('Seats',range(10,.115,.895).map(z=>add(center(s,z,1),[-s*.009,-.04,0])),.023,9);
+ // Thick A-pillars extend all the way from the headliner into the dash.
+ const frame=[...range(4,-.19,.023),...range(20,.04,.921)].map(z=>{
+  const p=center(s,z,1);p[0]-=s*.012;p[1]-=.054;return p;
+ });
+ pipe('Seats',frame,.037,10);
+ pipe('Trim',frame.map(p=>add(p,[-s*.033,0,-.011])),.009,6);
+ box('Trim',[s*.756,.688,-.067],[.099,.065,1.53]);
  box('Seats',[s*.775,.49,-.07],[.065,.434,1.53]);
 }
 const steer=[-.366,.655,.193];axes.Steering=axes.SteeringTrim=axes.Mark=steer;

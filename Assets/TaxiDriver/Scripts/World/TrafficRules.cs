@@ -112,22 +112,64 @@ namespace TaxiDriver
             return Mathf.Min(usable / Headway, ApproachSpeed(usable, Mathf.Max(0f, leaderSpeed)));
         }
 
-        /// <summary>Ocupación de cruces con PARE: quién llegó primero pasa primero.</summary>
-        static readonly Dictionary<Vector2Int, Object> occupant = new Dictionary<Vector2Int, Object>();
-        static readonly Dictionary<Vector2Int, float> occupiedSince = new Dictionary<Vector2Int, float>();
+        // Comparar centros y reservar distancia de reacción en el carril de destino,
+        // incluyendo el coche que se aproxima por detrás en el ángulo muerto.
+        public static bool MergeClear(float along, float speed, float otherSpeed)
+        {
+            float follower = along > 0f ? speed : otherSpeed;
+            float closing = along > 0f ? speed - otherSpeed : otherSpeed - speed;
+            float required = 2f * TrafficCar.HalfLength + StandstillGap + 0.7f * follower + 1.5f * Mathf.Max(0f, closing);
+            return Mathf.Abs(along) >= required;
+        }
+
+        // El coche entero debe caber después del paso de cebra de salida. Contar
+        // solo el primer segundo de avance del vehículo que está despejándolo.
+        public static bool ExitBlocked(float along, float lateral, float exitSpeed)
+        {
+            const float clear = 3.5f + 3f * TrafficCar.HalfLength + StandstillGap;
+            return Mathf.Abs(lateral) < 2.1f && along > -TrafficCar.HalfLength &&
+                along + Mathf.Max(0f, exitSpeed) < clear;
+        }
+
+        // Proyección de un coche orientado sobre los dos ejes de nuestro carril.
+        // Anticipar una incorporación, sin frenar por quien sigue paralelo al lado.
+        public static float CarGap(Vector3 relative, Vector3 forward, float speed, Vector3 heading, Vector3 velocity)
+        {
+            float along = Vector3.Dot(relative, forward);
+            if (along <= 0f || along > 45f) return float.PositiveInfinity;
+            var right = CityLayout.Right(forward);
+            float lateral = Vector3.Dot(relative, right);
+            float parallel = Mathf.Abs(Vector3.Dot(heading, forward));
+            float cross = Mathf.Abs(Vector3.Dot(heading, right));
+            float width = 1.1f + 0.95f * parallel + TrafficCar.HalfLength * cross;
+            float length = TrafficCar.HalfLength * (1f + parallel) + 0.95f * cross;
+            if (Mathf.Abs(lateral) > width)
+            {
+                float closing = speed - Vector3.Dot(velocity, forward);
+                float time = Mathf.Clamp((along - length) / Mathf.Max(1f, closing), 0f, 1.2f);
+                if (Mathf.Abs(lateral + Vector3.Dot(velocity, right) * time) > width) return float.PositiveInfinity;
+            }
+            return along - length;
+        }
+
+        // El orden de llegada se conserva al reintentar. No caduca el permiso de
+        // un vehículo que todavía tiene el cruce ocupado, aunque tarde más de 6 s.
+        static readonly Dictionary<Vector2Int, List<Object>> queues = new Dictionary<Vector2Int, List<Object>>();
 
         public static bool TryClaim(Vector2Int node, Object who)
         {
-            if (occupant.TryGetValue(node, out var o) && o != null && o != who && Time.time - occupiedSince[node] < 6f) return false;
-            occupant[node] = who; occupiedSince[node] = Time.time;
-            return true;
+            if (who == null) return false;
+            if (!queues.TryGetValue(node, out var queue)) queues[node] = queue = new List<Object>(4);
+            while (queue.Count > 0 && queue[0] == null) queue.RemoveAt(0);
+            if (!queue.Contains(who)) queue.Add(who);
+            return queue[0] == who;
         }
 
         public static void Release(Vector2Int node, Object who)
         {
-            if (occupant.TryGetValue(node, out var o) && o == who) occupant.Remove(node);
+            if (queues.TryGetValue(node, out var queue)) queue.Remove(who);
         }
 
-        public static void ResetAll() { occupant.Clear(); occupiedSince.Clear(); }
+        public static void ResetAll() => queues.Clear();
     }
 }

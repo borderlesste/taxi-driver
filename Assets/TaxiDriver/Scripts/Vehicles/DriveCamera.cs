@@ -17,6 +17,7 @@ namespace TaxiDriver
         float gazeYaw;
         Vector3 driverEye;
         RenderTexture preview;
+        bool previewConcept;
 
         // Fotograma del propio mundo. La cámara auxiliar y el coche estacionado están activos
         // solo al generar la miniatura. No se mantiene un segundo render durante la conducción.
@@ -24,13 +25,23 @@ namespace TaxiDriver
         {
             if (preview == null)
                 preview = new RenderTexture(896, 352, 24) { name = "Vista de la avenida" };
-            if (!preview.IsCreated()) StartCoroutine(RenderAvenue());
+            if (!preview.IsCreated() || previewConcept != App.Settings.useConcept)
+                StartCoroutine(RenderAvenue());
             return preview;
+        }
+
+        static void DisplayCar(Transform root, bool concept)
+        {
+            var lights = root.gameObject.AddComponent<VehicleLights>();
+            if (!concept && MareaGT.Build(root, lights, out _, out _) != null) return;
+            if (VehicleFactory.BuildGltfVisual(root, lights, VehicleFactory.TaxiYellow, out _) == null)
+                VehicleFactory.BuildProceduralCarVisual(root, VehicleFactory.TaxiYellow, lights, out _);
         }
 
         System.Collections.IEnumerator RenderAvenue()
         {
-            preview.Create();
+            if (!preview.IsCreated()) preview.Create();
+            previewConcept = App.Settings.useConcept;
             var go = new GameObject("Vista previa");
             var shot = go.AddComponent<Camera>();
             shot.targetTexture = preview;
@@ -40,9 +51,7 @@ namespace TaxiDriver
             var position = CityLayout.LanePoint(new Vector2Int(2, 2), new Vector2Int(3, 2), 35f);
             var display = new GameObject("Vehículo de portada");
             display.transform.position = position;
-            var lights = display.AddComponent<VehicleLights>();
-            if (VehicleFactory.BuildGltfVisual(display.transform, lights, VehicleFactory.TaxiYellow, out _) == null)
-                VehicleFactory.BuildProceduralCarVisual(display.transform, VehicleFactory.TaxiYellow, lights, out _);
+            DisplayCar(display.transform, previewConcept);
             display.transform.rotation = Quaternion.LookRotation(Vector3.right);
             shot.transform.position = position + new Vector3(-5.9f, 1.65f, -3.65f);
             shot.transform.LookAt(position + new Vector3(1.7f, -0.16f, 0.1f));
@@ -55,6 +64,84 @@ namespace TaxiDriver
         void OnDestroy()
         {
             if (preview != null) { preview.Release(); Destroy(preview); }
+        }
+
+        GameObject studio, displayCar;
+        float azimuth, elevation, hold;
+        static Texture2D cyclorama;
+
+        public void OpenStudio(bool concept)
+        {
+            if (studio == null)
+            {
+                studio = new GameObject("Garaje");
+                studio.transform.position = new Vector3(0, 0, -1400);
+                cam.farClipPlane = 34f;
+                CarReflections.Apply(true);
+                // Plataforma circular y fondo continuo en el mismo espacio que el coche.
+                MeshBuilder.Primitive(PrimitiveType.Cylinder, "Plataforma", studio.transform,
+                    new Vector3(0, -.09f, 0), new Vector3(12f, .09f, 12f),
+                    MaterialFactory.Lit(new Color(.255f, .269f, .301f), .46f, .085f));
+                if (cyclorama == null)
+                {
+                    const int w = 256, h = 128;
+                    cyclorama = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+                    var px = new Color[w * h];
+                    for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        float u = x / (float)w - .5f, v = y / (float)h - .52f;
+                        float light = Mathf.Exp(-10 * u*u - 4 * v*v);
+                        px[y*w+x] = Color.Lerp(new Color(.083f, .105f, .16f), new Color(.56f, .64f, .73f), light);
+                    }
+                    cyclorama.SetPixels(px);
+                    cyclorama.Apply(false, true);
+                }
+                var back = MeshBuilder.Primitive(PrimitiveType.Quad, "Fondo", studio.transform,
+                    Vector3.zero, Vector3.one, MaterialFactory.Unlit(Color.white, cyclorama));
+                back.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                backdrop = back.transform;
+                elevation = 7f;
+                azimuth = 128f;
+                hold = 1.7f;
+            }
+            if (displayCar != null) Destroy(displayCar);
+            displayCar = new GameObject("Exposición");
+            displayCar.transform.SetParent(studio.transform, false);
+            DisplayCar(displayCar.transform, concept);
+        }
+
+        Transform backdrop;
+
+        public void RotateStudio(Vector2 delta)
+        {
+            azimuth -= delta.x * .38f;
+            elevation = Mathf.Clamp(elevation + delta.y * .19f, 1.5f, 38f);
+            hold = 5f;
+        }
+
+        public void CloseStudio()
+        {
+            if (studio == null) return;
+            Destroy(studio);
+            studio = null;
+            displayCar = null;
+            cam.farClipPlane = 1400f;
+            CarReflections.Apply(false);
+        }
+
+        void StudioShot()
+        {
+            if (hold > 0) hold -= Time.unscaledDeltaTime;
+            else azimuth += Time.unscaledDeltaTime * 8f;
+            float aspect = Mathf.Max(.5f, cam.aspect);
+            cam.fieldOfView = 26f;
+            float distance = 7.7f * Mathf.Max(1f, 1.85f / aspect);
+            var point = studio.transform.position + Vector3.up * .613f;
+            var position = point + Quaternion.Euler(-elevation, azimuth, 0) * Vector3.forward * distance;
+            transform.SetPositionAndRotation(position, Quaternion.LookRotation(point - position));
+            backdrop.SetPositionAndRotation(position + transform.forward * 29f, transform.rotation);
+            backdrop.localScale = new Vector3(14f * aspect, 14f, 1f);
         }
 
         public static DriveCamera Create(GraphicsQuality q)
@@ -85,7 +172,8 @@ namespace TaxiDriver
                 // El Car Concept tiene volante central y un techo bajo. Situar los ojos
                 // con respecto a su columna, no al asiento de un sedán genérico.
                 var column = target.InverseTransformPoint(v.steeringVisual.position);
-                driverEye = column + new Vector3(0, 0.445f, -0.78f);
+                driverEye = v.spec.isMarea ? new Vector3(column.x, 1.017f, -.316f) :
+                    column + new Vector3(0, 0.445f, -0.78f);
             }
             if (mode == CameraMode.Orbit) mode = CameraMode.Chase;
             Snap();
@@ -126,7 +214,8 @@ namespace TaxiDriver
                     var p = bike && vehicle.leanRoot != null ? vehicle.leanRoot.TransformPoint(eye) : t.TransformPoint(eye);
                     if (lookBack) p = t.TransformPoint(new Vector3(0, bike ? 1.6f : 1.3f, bike ? -0.24f : -1.45f));
                     var look = lookBack ? -t.forward : t.forward;
-                    var rot = Quaternion.LookRotation(look, Vector3.up) * Quaternion.Euler(4f, lookBack ? 0f : gazeYaw, bike ? -vehicle.Lean * 0.5f : 0);
+                    float pitch = !lookBack && vehicle.spec.isMarea ? 7f : 4f;
+                    var rot = Quaternion.LookRotation(look, Vector3.up) * Quaternion.Euler(pitch, lookBack ? 0f : gazeYaw, bike ? -vehicle.Lean * 0.5f : 0);
                     return (p, rot);
                 }
                 case CameraMode.Hood:
@@ -137,7 +226,8 @@ namespace TaxiDriver
                 }
                 default:
                 {
-                    float dist = bike ? 4.6f : 6.2f, h = bike ? 1.9f : 2.3f;
+                    bool gt = vehicle != null && vehicle.spec.isMarea;
+                    float dist = bike ? 4.6f : gt ? 5.85f : 6.2f, h = bike ? 1.9f : gt ? 1.95f : 2.3f;
                     float speed = vehicle != null ? vehicle.SpeedKmh : 0f;
                     dist += Mathf.Clamp(speed / 60f, 0, 1.5f);
                     var dir = lookBack ? -fwd : fwd;
@@ -150,6 +240,7 @@ namespace TaxiDriver
 
         void LateUpdate()
         {
+            if (studio != null) { StudioShot(); return; }
             if (mode == CameraMode.Orbit || target == null)
             {
                 orbitAngle += Time.deltaTime * 4f;

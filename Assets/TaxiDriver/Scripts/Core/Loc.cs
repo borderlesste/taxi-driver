@@ -101,6 +101,9 @@ namespace TaxiDriver
             // ---------- inicio ----------
             E("home.next", "Lección {0} de {1}", "Lesson {0} of {1}");
             E("home.free", "Conducción libre", "Free drive");
+            E("garage.open", "Garaje 3D", "3D garage");
+            E("garage.orbit", "Desliza para girar", "Drag to rotate");
+            E("garage.drive", "Conducir", "Drive");
             E("home.practice", "Ciudad · Sin puntuación", "City · Unscored");
             E("hud.free", "PRÁCTICA", "PRACTICE");
             E("hud.exit", "Volver al inicio", "Back to home");

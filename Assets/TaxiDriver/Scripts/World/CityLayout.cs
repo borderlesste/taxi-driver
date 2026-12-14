@@ -25,9 +25,13 @@ namespace TaxiDriver
         public static float RowHalf(int j) => j == AvenueRow ? 10f : 6f;
         public static float ColHalf(int i) => 6f;
 
-        /// <summary>Desplazamientos laterales (a la derecha) de los carriles de una vía. Índice 0 = carril interior.</summary>
-        public static float[] RowLanes(int j) => j == AvenueRow ? new[] { 2f, 5.5f } : new[] { 3f };
-        public static float[] ColLanes(int i) => new[] { 3f };
+        // Consultas compartidas de solo lectura. LaneIndexAt se llama en cada fotograma.
+        static readonly float[] streetLanes = { 3f };
+        static readonly float[] avenueLanes = { 2f, 5.5f };
+
+        /// <summary>Desplazamientos laterales a la derecha. Índice 0 = carril interior.</summary>
+        public static float[] RowLanes(int j) => j == AvenueRow ? avenueLanes : streetLanes;
+        public static float[] ColLanes(int i) => streetLanes;
 
         public static Vector3 NodePos(int i, int j) => new Vector3(i * Pitch, 0f, j * Pitch);
         public static Vector3 NodePos(Vector2Int n) => NodePos(n.x, n.y);

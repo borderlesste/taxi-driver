@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace TaxiDriver
 {
-    /// <summary>Datos físicos de cada vehículo (valores aproximados de un sedán compacto y una moto de 125 cc).</summary>
+    /// <summary>Perfiles de simulación del deportivo, el auto clásico y la moto de 125 cc.</summary>
     public class VehicleSpec
     {
         public string nameKey;
@@ -24,10 +24,11 @@ namespace TaxiDriver
         public float rollingResistance;      // N
         public bool automatic;
         public bool isBike;
+        public bool isMarea;
         public float wheelRadius, wheelMass;
         public float suspensionDistance, spring, damper;
 
-        public static VehicleSpec For(VehicleKind kind)
+        public static VehicleSpec For(VehicleKind kind, bool marea = false)
         {
             switch (kind)
             {
@@ -43,6 +44,26 @@ namespace TaxiDriver
                         maxSteerLow = 32f, maxSteerHigh = 5f, brakeDeceleration = 8.5f, maxBrakeTorque = 650f, handbrakeTorque = 350f,
                         dragCoefficient = 0.32f, rollingResistance = 25f, automatic = false, isBike = true,
                         wheelRadius = 0.30f, wheelMass = 12f, suspensionDistance = 0.14f, spring = 22000f, damper = 2200f
+                    };
+                case VehicleKind.CarAutomatic when marea:
+                case VehicleKind.CarManual when marea:
+                    // Motor central de cuatro cilindros, propulsión trasera y un 54 % de peso detrás.
+                    // Entrega progresiva a bajas vueltas para las maniobras de las primeras lecciones.
+                    return new VehicleSpec
+                    {
+                        nameKey = kind == VehicleKind.CarManual ? "vehicle.car_manual" : "vehicle.car_auto",
+                        isMarea = true, automatic = kind == VehicleKind.CarAutomatic,
+                        mass = 1410f, centerOfMass = new Vector3(0f, 0.385f, -0.10f),
+                        idleRpm = 900, redlineRpm = 6800, maxRpm = 7200,
+                        torqueCurve = new AnimationCurve(new Keyframe(0, 70), new Keyframe(900, 138),
+                            new Keyframe(1800, 190), new Keyframe(3000, 268), new Keyframe(4500, 320),
+                            new Keyframe(6000, 300), new Keyframe(6800, 264), new Keyframe(7200, 195)),
+                        engineInertia = 0.205f, engineFriction = 13.5f,
+                        gearRatios = new[] { 3.36f, 2.13f, 1.52f, 1.15f, 0.91f }, reverseRatio = 3.56f, finalDrive = 4.10f,
+                        drivetrainEfficiency = 0.9f, clutchCapacity = 465f,
+                        maxSteerLow = 34f, maxSteerHigh = 7f, brakeDeceleration = 10.1f, maxBrakeTorque = 2400f, handbrakeTorque = 2850f,
+                        dragCoefficient = 0.39f, rollingResistance = 150f,
+                        wheelRadius = 0.345f, wheelMass = 22f, suspensionDistance = 0.14f, spring = 62000f, damper = 4800f
                     };
                 default:
                     return new VehicleSpec

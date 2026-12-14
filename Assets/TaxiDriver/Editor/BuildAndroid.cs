@@ -40,6 +40,7 @@ namespace TaxiDriver.EditorTools
             {
                 DynamicsChecks.Run();
                 Debug.Log("DynamicsChecks OK");
+                SportChecks.Run();
                 TrafficChecks.Run();
                 SaveChecks.Run();
             }

@@ -9,9 +9,53 @@ namespace TaxiDriver
         static Transform root;
         static readonly Color[] Paints =
         {
-            new Color(0.85f, 0.86f, 0.88f), new Color(0.08f, 0.09f, 0.1f), new Color(0.55f, 0.06f, 0.06f), new Color(0.12f, 0.22f, 0.45f),
-            new Color(0.45f, 0.47f, 0.5f), new Color(0.9f, 0.9f, 0.9f), new Color(0.2f, 0.32f, 0.25f), new Color(0.6f, 0.45f, 0.3f)
+            new Color(0.88f, 0.89f, 0.88f), new Color(0.10f, 0.31f, 0.63f), new Color(0.65f, 0.08f, 0.11f),
+            new Color(0.51f, 0.55f, 0.61f), new Color(0.13f, 0.34f, 0.31f), new Color(0.76f, 0.38f, 0.14f),
+            new Color(0.20f, 0.23f, 0.28f), new Color(0.38f, 0.51f, 0.63f), new Color(0.68f, 0.59f, 0.47f),
+            new Color(0.11f, 0.13f, 0.17f)
         };
+
+        // El primer grupo conserva los tres perfiles urbanos a cualquier calidad.
+        // En alta se alternan dos modelos glTF, en vez de seis copias consecutivas.
+        public static bool UseDetailedModel(bool high, LessonKind kind, int index) =>
+            high && (index == (kind == LessonKind.FreeDrive ? 3 : 1) || index == 9);
+
+        // Parte del tráfico libre conserva la avenida como eje de su recorrido.
+        // Los demás coches, incluidos los del cruce, se dispersan por los barrios.
+        public readonly struct Start
+        {
+            public readonly Vector2Int from, to;
+            public readonly int lane, returnRow;
+            public readonly float fraction, speed;
+            public Vector3 Position => CityLayout.LanePoint(from, to, TrafficCar.SpawnAlong(from, to, fraction), lane);
+
+            public Start(Vector2Int from, Vector2Int to, int lane, float fraction, float speed, int returnRow = -1)
+            {
+                this.from = from; this.to = to; this.lane = lane;
+                this.fraction = fraction; this.speed = speed; this.returnRow = returnRow;
+            }
+        }
+
+        public static IEnumerable<Start> AvenueFlow()
+        {
+            var route = LessonCatalog.FreeDrive.route;
+            var a = route[0]; var b = route[1]; var c = route[2];
+            int north = CityLayout.AvenueRow + 1, south = CityLayout.AvenueRow - 1;
+            // Hacia el primer semáforo rojo, con espacio para ponerse en marcha.
+            yield return new Start(a, b, 1, 0.475f, 6f, south);
+            yield return new Start(a, b, 0, 0.73f, 7f, north);
+            yield return new Start(a, b, 1, 0.96f, 4.5f, south);
+            // Sentido contrario y dos accesos que tienen verde al inicio.
+            yield return new Start(b, a, 0, 0.75f, 8f, south);
+            yield return new Start(b, a, 1, 0.33f, 10f, north);
+            yield return new Start(b + Vector2Int.down, b, 0, 0.85f, 8f);
+            yield return new Start(b + Vector2Int.up, b, 0, 0.56f, 9f);
+            yield return new Start(b + Vector2Int.down, b, 0, 0.25f, 7f);
+            yield return new Start(c, b, 0, 0.92f, 5f, south);
+            yield return new Start(c, b, 1, 0.56f, 8f, north);
+            yield return new Start(a + Vector2Int.left, a, 0, 0.83f, 6f, north);
+            yield return new Start(b, c, 0, 0.48f, 8f, north);
+        }
 
         public static void Clear()
         {
@@ -30,6 +74,17 @@ namespace TaxiDriver
             var rnd = new System.Random(lesson.id.GetHashCode());
             var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
             int placed = 0, guard = 0;
+            if (lesson.kind == LessonKind.FreeDrive)
+            {
+                foreach (var start in AvenueFlow())
+                {
+                    if (placed >= lesson.trafficCars) break;
+                    if (Vector3.Distance(start.Position, playerSpawn) < 12f) continue;
+                    TrafficCar.Spawn(root, start.from, start.to, start.fraction, Paints[placed % Paints.Length],
+                        UseDetailedModel(detailedCars, lesson.kind, placed), start.lane, start.speed, start.returnRow);
+                    placed++;
+                }
+            }
             while (placed < lesson.trafficCars && guard++ < 400)
             {
                 var a = new Vector2Int(rnd.Next(0, CityLayout.N + 1), rnd.Next(0, CityLayout.N + 1));
@@ -46,7 +101,7 @@ namespace TaxiDriver
                 bool clash = false;
                 foreach (var o in TrafficCar.All) if (Vector3.Distance(o.transform.position, probe) < 14f + lateral) { clash = true; break; }
                 if (clash) continue;
-                TrafficCar.Spawn(root, a, b, t, Paints[rnd.Next(Paints.Length)], detailedCars && placed < 6);
+                TrafficCar.Spawn(root, a, b, t, Paints[rnd.Next(Paints.Length)], UseDetailedModel(detailedCars, lesson.kind, placed));
                 placed++;
             }
 
@@ -86,7 +141,7 @@ namespace TaxiDriver
             go.transform.SetParent(root, false);
             go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(d));
             var lights = go.AddComponent<VehicleLights>();
-            VehicleFactory.BuildProceduralCarVisual(go.transform, new Color(0.3f, 0.32f, 0.36f), lights, out _);
+            CityVehicles.Build(go.transform, new Color(0.3f, 0.32f, 0.36f), lights, out _);
             var col = go.AddComponent<BoxCollider>();
             col.center = new Vector3(0, 0.85f, 0); col.size = new Vector3(1.8f, 1.3f, 4.3f);
             go.AddComponent<Rigidbody>().isKinematic = true;
@@ -104,10 +159,13 @@ namespace TaxiDriver
     public class HazardBlinker : MonoBehaviour
     {
         public VehicleLights lights;
+        bool? previous;
         void Update()
         {
             if (lights == null) return;
             bool on = Mathf.Repeat(Time.time, 0.8f) < 0.45f;
+            if (previous == on) return;
+            previous = on;
             var c = on ? new Color(4f, 1.6f, 0.1f) : Color.black;
             foreach (var m in lights.left) MaterialFactory.SetEmission(m, c);
             foreach (var m in lights.right) MaterialFactory.SetEmission(m, c);

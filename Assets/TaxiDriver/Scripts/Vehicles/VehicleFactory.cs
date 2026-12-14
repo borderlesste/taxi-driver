@@ -4,8 +4,8 @@ using UnityEngine;
 namespace TaxiDriver
 {
     /// <summary>
-    /// Construye los vehículos. El auto del jugador usa el modelo glTF "Car Concept" (Khronos, CC BY 4.0);
-    /// si no está disponible se usa una carrocería generada por código. La moto se genera por código.
+    /// Construye el Marea GT o el Car Concept (Khronos, CC BY 4.0) según el estilo elegido.
+    /// La moto y el auto de reserva se generan por código.
     /// </summary>
     public static class VehicleFactory
     {
@@ -35,10 +35,28 @@ namespace TaxiDriver
             vc.body = rb;
             var lights = root.AddComponent<VehicleLights>();
             lights.vehicle = vc;
-            var spec = VehicleSpec.For(kind);
-
-            if (kind == VehicleKind.Motorcycle) BuildMoto(root.transform, vc, lights, spec);
-            else if (!BuildGltfCar(root.transform, vc, lights, spec, TaxiYellow)) BuildProceduralCarPhysics(root.transform, vc, lights, spec, TaxiYellow);
+            VehicleSpec spec;
+            if (kind == VehicleKind.Motorcycle)
+            {
+                spec = VehicleSpec.For(kind);
+                BuildMoto(root.transform, vc, lights, spec);
+            }
+            else
+            {
+                // Solo usar la ficha deportiva si se pudo cargar su modelo completo.
+                Transform[] hubs = null;
+                Transform steering = null;
+                bool marea = App.Settings?.useConcept != true &&
+                    MareaGT.Build(root.transform, lights, out hubs, out steering) != null;
+                spec = VehicleSpec.For(kind, marea);
+                if (marea)
+                {
+                    vc.steeringVisual = steering;
+                    BuildMareaPhysics(root.transform, vc, spec, hubs);
+                }
+                else if (!BuildGltfCar(root.transform, vc, lights, spec, TaxiYellow))
+                    BuildProceduralCarPhysics(root.transform, vc, lights, spec, TaxiYellow);
+            }
 
             vc.Init(kind, spec);
             // Al activar la interpolación, PhysX puede restaurar la orientación de montaje
@@ -46,6 +64,24 @@ namespace TaxiDriver
             vc.Teleport(pos, rot);
             root.AddComponent<EngineAudio>().vehicle = vc;
             return vc;
+        }
+
+        static void BuildMareaPhysics(Transform root, VehicleController vc, VehicleSpec spec, Transform[] hubs)
+        {
+            // Dos volúmenes para respetar la silueta baja. Ni los espejos ni la sombra de contacto
+            // forman parte del colisionador. Solo la suspensión física inclina esta carrocería.
+            var chassis = root.gameObject.AddComponent<BoxCollider>();
+            chassis.center = new Vector3(0f, 0.44f, 0.01f);
+            chassis.size = new Vector3(1.90f, 0.58f, 4.40f);
+            Compat.SetLowFriction(chassis);
+            var cabin = root.gameObject.AddComponent<BoxCollider>();
+            cabin.center = new Vector3(0f, 0.94f, -0.32f);
+            cabin.size = new Vector3(1.48f, 0.42f, 1.73f);
+            cabin.sharedMaterial = chassis.sharedMaterial;
+
+            var centers = new Vector3[hubs.Length];
+            for (int i = 0; i < hubs.Length; i++) centers[i] = hubs[i].position;
+            SetupWheels(root, vc, spec, centers, spec.wheelRadius, hubs);
         }
 
         // ---------------- Auto glTF ----------------
@@ -241,6 +277,14 @@ namespace TaxiDriver
         static void SetupWheels(Transform root, VehicleController vc, VehicleSpec spec, Vector3[] worldCenters, float radius, Transform[] visualNodes)
         {
             int n = worldCenters.Length;
+            float target = spec.isMarea ? 0.35f : 0.45f;
+            float frontShare = 0.5f;
+            if (spec.isMarea)
+            {
+                float frontZ = root.InverseTransformPoint(worldCenters[0]).z;
+                float rearZ = root.InverseTransformPoint(worldCenters[2]).z;
+                frontShare = Mathf.InverseLerp(rearZ, frontZ, spec.centerOfMass.z);
+            }
             vc.wheels = new WheelCollider[n];
             vc.wheelVisuals = new Transform[n];
             vc.wheelVisualOffset = new Quaternion[n];
@@ -251,32 +295,45 @@ namespace TaxiDriver
                 bool front = local.z > 0;
                 var wcGo = new GameObject("Rueda " + i);
                 wcGo.transform.SetParent(root, false);
-                wcGo.transform.localPosition = local + Vector3.up * spec.suspensionDistance * 0.5f;
+                float mount = spec.suspensionDistance * 0.5f;
+                if (spec.isMarea)
+                {
+                    // Altura de montaje según la carga de cada eje y la compresión del muelle (F/k).
+                    float load = spec.mass * Physics.gravity.magnitude * (front ? frontShare : 1f - frontShare) * 0.5f;
+                    mount = spec.suspensionDistance * (1f - target) - load / spec.spring;
+                }
+                wcGo.transform.localPosition = local + Vector3.up * mount;
                 var wc = wcGo.AddComponent<WheelCollider>();
                 wc.radius = radius;
                 wc.mass = spec.wheelMass;
                 wc.suspensionDistance = spec.suspensionDistance;
                 wc.wheelDampingRate = 0.4f;
                 wc.forceAppPointDistance = 0.1f;
-                var sp = wc.suspensionSpring; sp.spring = spec.spring; sp.damper = spec.damper; sp.targetPosition = 0.45f; wc.suspensionSpring = sp;
+                var sp = wc.suspensionSpring; sp.spring = spec.spring; sp.damper = spec.damper; sp.targetPosition = target; wc.suspensionSpring = sp;
                 // Curvas de agarre de un neumático de calle (~1 g). Antes el lateral daba ~1.9 g: el coche
                 // giraba de forma brusca y, al superar el límite, perdía el agarre de golpe.
                 var ff = wc.forwardFriction; ff.extremumSlip = 0.4f; ff.extremumValue = 1.0f; ff.asymptoteSlip = 0.8f; ff.asymptoteValue = 0.75f; ff.stiffness = spec.isBike ? 1.6f : 1.25f; wc.forwardFriction = ff;
-                var sf = wc.sidewaysFriction; sf.extremumSlip = 0.25f; sf.extremumValue = 1.0f; sf.asymptoteSlip = 0.6f; sf.asymptoteValue = 0.8f; sf.stiffness = spec.isBike ? 2.6f : 1.1f; wc.sidewaysFriction = sf;
+                var sf = wc.sidewaysFriction; sf.extremumSlip = 0.25f; sf.extremumValue = 1.0f; sf.asymptoteSlip = 0.6f; sf.asymptoteValue = 0.8f; sf.stiffness = spec.isBike ? 2.6f : spec.isMarea ? 1.22f : 1.1f; wc.sidewaysFriction = sf;
                 vc.wheels[i] = wc;
                 vc.steerWheel[i] = front;
-                vc.driveWheel[i] = spec.isBike ? !front : front; // auto de tracción delantera, moto trasera
+                vc.driveWheel[i] = spec.isBike || spec.isMarea ? !front : front;
                 vc.rearWheel[i] = !front;
 
                 if (visualNodes != null && visualNodes[i] != null)
                 {
+                    vc.wheelVisualOffset[i] = Quaternion.identity;
+                    if (spec.isMarea)
+                    {
+                        // SportWheels ya entrega el pivote centrado que recibe GetWorldPose.
+                        vc.wheelVisuals[i] = visualNodes[i];
+                        continue;
+                    }
                     var pivot = new GameObject("Pivote rueda " + i).transform;
                     pivot.SetParent(root, false);
                     pivot.position = worldCenters[i];
                     pivot.rotation = root.rotation;
                     visualNodes[i].SetParent(pivot, true);
                     vc.wheelVisuals[i] = pivot;
-                    vc.wheelVisualOffset[i] = Quaternion.identity;
                 }
             }
         }

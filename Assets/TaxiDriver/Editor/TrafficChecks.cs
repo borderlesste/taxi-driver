@@ -12,6 +12,10 @@ namespace TaxiDriver.EditorTools
         {
             CheckSpawnPose();
             CheckFreeDrive();
+            CheckAvenueFlow();
+            CheckTrafficModels();
+            CheckPriority();
+            CheckClearance();
             CheckStops();
             var node = new Vector2Int(4, 2);
             Check(TrafficRules.LightAt(TrafficRules.Green) == LightState.Amber, "inicio de ámbar");
@@ -145,6 +149,103 @@ namespace TaxiDriver.EditorTools
                 pass.Check(near, 2f, 0.2f);
                 Check(pass.Check(after, 3f, 5f) == TrafficRules.LineFault.None, "PARE real sin espera obligatoria");
             }
+        }
+
+        static void CheckAvenueFlow()
+        {
+            var free = LessonCatalog.FreeDrive;
+            var a = free.route[0]; var b = free.route[1];
+            var player = CityLayout.LanePoint(a, b, CityLayout.HalfAlong(a, CityLayout.Dir(a, b)) + 10f);
+            var placed = new List<Vector3>();
+            int ahead = 0, opposite = 0, crossing = 0, circuits = 0;
+            foreach (var car in TrafficManager.AvenueFlow())
+            {
+                var pos = car.Position;
+                Check(Vector3.Distance(player, pos) >= 12f, "espacio de salida");
+                foreach (var other in placed) Check(Vector3.Distance(other, pos) >= 7f, "tráfico superpuesto");
+                placed.Add(pos);
+                var dir = CityLayout.Dir(car.from, car.to);
+                float toLine = TrafficCar.StopAlong(car.to, dir) - TrafficCar.SpawnAlong(car.from, car.to, car.fraction);
+                Check(car.speed > 0f && car.speed <= TrafficRules.ApproachSpeed(toLine, 0f), "frenada posible al aparecer");
+                if (car.from == a && car.to == b && Vector3.Dot(pos - player, dir) > 0f) ahead++;
+                if (car.from == b && car.to == a) opposite++;
+                if (car.to == b && car.from.x == b.x &&
+                    TrafficRules.LightAt(TrafficRules.Phase(b, dir, 0f)) == LightState.Green) crossing++;
+                if (car.returnRow < 0) continue;
+                circuits++;
+                var start = car.from; var end = car.to;
+                for (int k = 0; k < 2 * (CityLayout.N + 1); k++)
+                {
+                    var next = TrafficCar.CircuitNext(start, end, car.returnRow);
+                    Check(CityLayout.InGrid(next) && (next - end).sqrMagnitude == 1 && next != start, "tramo continuo");
+                    start = end; end = next;
+                }
+                Check(start == car.from && end == car.to, "retorno a la avenida");
+            }
+            Check(ahead >= 3 && opposite >= 2 && crossing >= 2 && circuits >= 6, "flujo inicial de avenida");
+            Check(placed.Count < free.trafficCars && LessonCatalog.All.Count == 12, "tráfico de barrio y lecciones");
+        }
+
+        static void CheckPriority()
+        {
+            var node = new Vector2Int(-1, -1);
+            var a = new GameObject("Primero");
+            var b = new GameObject("Segundo");
+            var c = new GameObject("Tercero");
+            try
+            {
+                Check(TrafficRules.TryClaim(node, a), "primer turno");
+                Check(!TrafficRules.TryClaim(node, b) && !TrafficRules.TryClaim(node, c), "exclusión en PARE");
+                TrafficRules.Release(node, a);
+                Check(!TrafficRules.TryClaim(node, c) && TrafficRules.TryClaim(node, b), "respetar orden al reintentar");
+                TrafficRules.Release(node, b);
+                Check(TrafficRules.TryClaim(node, c), "liberar el paso si la salida se bloquea");
+            }
+            finally
+            {
+                TrafficRules.Release(node, a); TrafficRules.Release(node, b); TrafficRules.Release(node, c);
+                UnityEngine.Object.DestroyImmediate(a); UnityEngine.Object.DestroyImmediate(b); UnityEngine.Object.DestroyImmediate(c);
+            }
+        }
+
+        static void CheckTrafficModels()
+        {
+            var root = new GameObject("Prueba temporal de carrocerías");
+            try
+            {
+                var bodies = new HashSet<Mesh>();
+                var brakes = new HashSet<Material>();
+                for (int i = 0; i < 4; i++)
+                {
+                    Check(!TrafficManager.UseDetailedModel(false, LessonKind.FreeDrive, i), "tráfico ligero");
+                    Check(TrafficManager.UseDetailedModel(true, LessonKind.FreeDrive, i) == (i == 3), "variedad en calidad alta");
+                    var go = new GameObject("Vehículo");
+                    go.transform.SetParent(root.transform, false);
+                    var lights = go.AddComponent<VehicleLights>();
+                    CityVehicles.Build(go.transform, Color.white, lights, out var wheels);
+                    var body = go.transform.GetChild(0).GetComponent<MeshFilter>().sharedMesh;
+                    Check(body.vertexCount > 0 && bodies.Add(body) == (i < 3), "tres carrocerías y reutilización de mallas");
+                    Check(wheels.Length == 4 && wheels[0].localPosition.z > 0f && wheels[2].localPosition.z < 0f, "ejes del tráfico");
+                    Check(lights.left.Count > 0 && lights.right.Count > 0 && lights.brake.Count > 0 &&
+                        brakes.Add(lights.brake[0]), "luces independientes por coche");
+                }
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        static void CheckClearance()
+        {
+            Check(TrafficRules.ExitBlocked(9f, 0f, 0f) && !TrafficRules.ExitBlocked(9f, 0f, 5f), "espacio de salida");
+            Check(!TrafficRules.ExitBlocked(7f, 3.5f, 0f), "cola en otro carril");
+            Check(!TrafficRules.MergeClear(1f, 8f, 8f) && !TrafficRules.MergeClear(-16f, 7f, 13f), "ángulo muerto y alcance trasero");
+            Check(TrafficRules.MergeClear(-25f, 8f, 8f) && TrafficRules.MergeClear(22f, 8f, 8f), "incorporación segura");
+            var fwd = Vector3.forward;
+            var adjacent = fwd * 12f + Vector3.right * 3.5f;
+            Check(float.IsPositiveInfinity(TrafficRules.CarGap(adjacent, fwd, 10f, fwd, fwd * 7f)), "coche paralelo");
+            Check(TrafficRules.CarGap(adjacent, fwd, 10f, fwd, fwd * 7f + Vector3.left * 2f) < 8f, "coche incorporándose");
+            Check(TrafficRules.CarGap(fwd * 4f, fwd, 4f, fwd, Vector3.zero) <= 0f, "contacto inminente");
+            Check(Pedestrian.WalkClearance(fwd, fwd, Vector3.right) == 0f, "jugador sobre el paso");
+            Check(float.IsPositiveInfinity(Pedestrian.WalkClearance(fwd + Vector3.right * 4f, fwd, Vector3.right)), "peatón puede reanudar");
         }
 
         static void Check(bool ok, string name)

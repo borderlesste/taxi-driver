@@ -40,6 +40,7 @@ namespace TaxiDriver
         public string email = "";
         public bool registered;
         public int vehicle = (int)VehicleKind.CarAutomatic;
+        public bool useConcept;               // Carrocería clásica, independiente del progreso por transmisión.
         public int controlMode = (int)ControlMode.TouchWheel;
         public int graphics = (int)GraphicsQuality.Medium;
         public float tiltSensitivity = 1f;

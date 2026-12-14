@@ -42,6 +42,7 @@ namespace TaxiDriver
             RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.23f);
             RenderSettings.ambientIntensity = 1f;
             RenderSettings.reflectionIntensity = 0.9f;
+            CarReflections.Apply(false);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.77f, 0.81f, 0.84f);

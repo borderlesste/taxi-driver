@@ -117,6 +117,21 @@ namespace TaxiDriver
             return available < 0f || (closing > 0f && closing > TrafficRules.ApproachSpeed(available - 0.5f * closing, 0f));
         }
 
+        // Al girar puede aparecer un coche que no estaba en el paso al bajar
+        // de la acera. Detener la marcha antes de su carrocería y reanudarla
+        // cuando se despeje el paso, sin atravesar al jugador con el colisionador.
+        public static float WalkClearance(Vector3 relative, Vector3 walkDir, Vector3 carDir)
+        {
+            float ahead = Vector3.Dot(relative, walkDir);
+            if (ahead <= 0f) return float.PositiveInfinity;
+            var side = CityLayout.Right(walkDir);
+            float parallel = Mathf.Abs(Vector3.Dot(carDir, walkDir));
+            float cross = Mathf.Abs(Vector3.Dot(carDir, side));
+            float width = 0.45f + TrafficCar.HalfLength * cross + parallel;
+            if (Mathf.Abs(Vector3.Dot(relative, side)) > width) return float.PositiveInfinity;
+            return Mathf.Max(0f, ahead - 0.55f - TrafficCar.HalfLength * parallel - cross);
+        }
+
         void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
@@ -141,8 +156,12 @@ namespace TaxiDriver
                 Pose(0f);
                 return;
             }
-            speed = Mathf.MoveTowards(speed, Mathf.Min(walkSpeed, Mathf.Sqrt(10f * remaining)), dt * 5f);
-            float step = Mathf.Min(speed * dt, remaining);
+            float clearance = remaining;
+            var player = TrafficCar.PlayerVehicle;
+            if (player != null && (player.position - p).sqrMagnitude < 25f)
+                clearance = Mathf.Min(clearance, WalkClearance(player.position - p, d / remaining, player.forward));
+            speed = Mathf.MoveTowards(speed, Mathf.Min(walkSpeed, Mathf.Sqrt(10f * clearance)), dt * 5f);
+            float step = Mathf.Min(speed * dt, clearance);
             p += d * (step / remaining);
             p.y = Mathf.MoveTowards(p.y, CityLayout.OnRoad(p) ? 0f : 0.15f, dt * 1.2f);
             rb.MovePosition(p);

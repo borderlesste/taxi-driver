@@ -66,7 +66,13 @@ namespace TaxiDriver
                 Text(L("home.practice"), 12, Theme.TextDim)),
                 new VisualElement().Size(38, 38).Radius(19).Bg(Theme.Accent).Center().Kids(Icon("play", 17, Theme.AccentDark)));
             free.Kids(scene, action);
-            free.OnClick(() => App.Instance.StartLesson(LessonCatalog.FreeDrive));
+            free.Kids(new VisualElement().Absolute(0, 0, 0, 0).OnClick(() => App.Instance.StartLesson(LessonCatalog.FreeDrive)));
+            if (v != VehicleKind.Motorcycle)
+            {
+                var garage = HRow(6).Absolute(null, 6, 8, null).Pad(0, 12).Size(null, 40).Radius(12).Bg(Theme.HudBg);
+                garage.Kids(Icon("camera", 17, Theme.Accent), Text(L("garage.open"), 14, Theme.Text, Weight.Medium));
+                free.Kids(garage.OnClick(() => ui.Push(new GarageScreen())));
+            }
             c.Kids(free);
 
             // siguiente lección

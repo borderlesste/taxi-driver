@@ -151,6 +151,7 @@ namespace TaxiDriver
             go.tag = "MainCamera";
             var c = go.AddComponent<Camera>();
             c.nearClipPlane = 0.08f;
+            c.opaqueSortMode = UnityEngine.Rendering.OpaqueSortMode.FrontToBack;
             c.farClipPlane = 1400f;
             c.fieldOfView = 60f;
             go.AddComponent<AudioListener>();

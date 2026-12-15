@@ -91,7 +91,6 @@ namespace TaxiDriver
             Input = Runner.gameObject.AddComponent<PlayerInput>();
             Input.vehicle = Runner.Vehicle;
             Input.cam = Camera;
-            Input.CalibrateTilt();
             Camera.mode = CameraMode.Chase;
             Camera.Follow(Runner.Vehicle);
             UI.Go(new HudScreen());

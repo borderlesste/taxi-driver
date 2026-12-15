@@ -13,7 +13,8 @@ namespace TaxiDriver
         static readonly Color RedOn = new Color(6f, 0.25f, 0.15f), AmberOn = new Color(6f, 3.2f, 0.2f), GreenOn = new Color(0.3f, 5f, 2.2f);
         static readonly Color Off = new Color(0.03f, 0.03f, 0.03f);
 
-        public static TrafficLightHead Create(Transform parent, Vector3 pos, Vector3 dir, Vector2Int node, float roadHalf)
+        public static TrafficLightHead Create(Transform parent, Vector3 pos, Vector3 dir, Vector2Int node, float roadHalf,
+            TrafficLightHead opposite = null)
         {
             var root = new GameObject("Semáforo").transform;
             root.SetParent(parent, false);
@@ -29,9 +30,19 @@ namespace TaxiDriver
             float arm = roadHalf * 0.75f;
             MeshBuilder.Primitive(PrimitiveType.Cube, "Brazo", root, new Vector3(-arm / 2, 5.4f, 0), new Vector3(arm, 0.12f, 0.12f), metal);
 
-            h.red = MaterialFactory.Emissive(new Color(0.25f, 0.02f, 0.02f), Off);
-            h.amber = MaterialFactory.Emissive(new Color(0.25f, 0.15f, 0.02f), Off);
-            h.green = MaterialFactory.Emissive(new Color(0.02f, 0.2f, 0.1f), Off);
+            // Los dos accesos opuestos comparten fase. La pareja conserva
+            // sus cuatro cabezas, con un solo reloj y tres materiales animados.
+            if (opposite != null)
+            {
+                h.red = opposite.red; h.amber = opposite.amber; h.green = opposite.green;
+                h.enabled = false;
+            }
+            else
+            {
+                h.red = MaterialFactory.Emissive(new Color(0.25f, 0.02f, 0.02f), Off);
+                h.amber = MaterialFactory.Emissive(new Color(0.25f, 0.15f, 0.02f), Off);
+                h.green = MaterialFactory.Emissive(new Color(0.02f, 0.2f, 0.1f), Off);
+            }
 
             // cabeza colgada del brazo y otra a la altura del conductor en el poste
             foreach (var (p, sc) in new[] { (new Vector3(-arm + 0.3f, 4.75f, 0), 1f), (new Vector3(0, 2.7f, -0.25f), 0.8f) })

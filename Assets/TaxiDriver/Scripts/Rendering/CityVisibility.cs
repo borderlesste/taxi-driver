@@ -43,7 +43,11 @@ namespace TaxiDriver
                 mesh.UploadMeshData(true);
                 var go = MeshBuilder.MakeObject(mesh.name, mesh, pair.Key.material, output);
                 go.GetComponent<MeshRenderer>().shadowCastingMode = pair.Key.shadows;
-                foreach (var f in pair.Value) f.GetComponent<MeshRenderer>().enabled = false;
+                foreach (var f in pair.Value)
+                {
+                    Object.Destroy(f.GetComponent<MeshRenderer>());
+                    Object.Destroy(f);
+                }
             }
         }
 
@@ -106,7 +110,12 @@ namespace TaxiDriver
         void LateUpdate()
         {
             var camera = App.Instance.Camera;
-            bool next = camera != null && CityVisibility.Hidden(camera.transform.position, transform.position + center, extent);
+            var pos = transform.position + center;
+            bool next = camera != null && CityVisibility.Hidden(camera.transform.position, pos, extent);
+            // En cabina el retrovisor tiene otro punto de vista. Nunca quitar
+            // un actor de su alcance basándose solo en la cámara del conductor.
+            if (next && camera.mode == CameraMode.Cockpit && (camera.transform.position - pos).sqrMagnitude < 144f * 144f)
+                next = false;
             if (next == hidden) return;
             hidden = next;
             for (int i = 0; i < parts.Length; i++)

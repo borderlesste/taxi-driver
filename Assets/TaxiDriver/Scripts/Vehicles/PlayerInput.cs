@@ -22,9 +22,12 @@ namespace TaxiDriver
         public DriveCamera cam;
         float steer, throttle, brake, clutch;
         float tiltZero;
+        float neutralDelay;
+        ScreenOrientation tiltOrientation;
 
         void OnEnable()
         {
+            neutralDelay = 0.3f;
 #if ENABLE_INPUT_SYSTEM
             if (Accelerometer.current != null) InputSystem.EnableDevice(Accelerometer.current);
 #endif
@@ -156,7 +159,20 @@ namespace TaxiDriver
 
 #endif
 
-        public void CalibrateTilt() => tiltZero = RawTilt();
+        public void CalibrateTilt()
+        {
+            tiltOrientation = Screen.orientation;
+            tiltZero = RawTilt();
+            neutralDelay = 0f;
+        }
+
+        // Proyectar la gravedad sobre el eje lateral. Atan2(y,x) amplificaba el
+        // ruido con el teléfono sobre una mesa, donde ambos valores rondan cero.
+        public static float Roll(Vector3 gravity)
+        {
+            if (gravity.sqrMagnitude < 0.01f) return 0f;
+            return Mathf.Atan2(gravity.x, Mathf.Sqrt(gravity.y * gravity.y + gravity.z * gravity.z)) * Mathf.Rad2Deg;
+        }
 
         float RawTilt()
         {
@@ -168,18 +184,27 @@ namespace TaxiDriver
 #else
             a = Vector3.zero;
 #endif
-            if (a.sqrMagnitude < 0.01f) return 0f;
-            float ang = Screen.orientation == ScreenOrientation.LandscapeRight
-                ? Mathf.Atan2(a.y, a.x) * Mathf.Rad2Deg
-                : Mathf.Atan2(-a.y, -a.x) * Mathf.Rad2Deg;
-            return ang;
+            return Roll(a);
         }
 
         float TiltSteer()
         {
+            if (Screen.width < Screen.height) { neutralDelay = 0.3f; return 0f; }
+            if (tiltOrientation != Screen.orientation)
+            {
+                tiltOrientation = Screen.orientation;
+                neutralDelay = 0.3f;
+            }
+            if (neutralDelay > 0f)
+            {
+                neutralDelay -= Time.unscaledDeltaTime;
+                if (neutralDelay <= 0f) CalibrateTilt();
+                return 0f;
+            }
             float ang = Mathf.DeltaAngle(tiltZero, RawTilt());
             float range = 32f / Mathf.Max(0.3f, App.Settings.tiltSensitivity);
-            return Mathf.Clamp(ang / range, -1f, 1f);
+            const float deadZone = 1.7f;
+            return Mathf.Sign(ang) * Mathf.Clamp01((Mathf.Abs(ang) - deadZone) / (range - deadZone));
         }
 
         void ReadKeyboard(ref float s, ref float t, ref float b, ref float c, ref bool h, ref bool any)

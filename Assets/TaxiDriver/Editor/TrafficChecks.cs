@@ -11,6 +11,9 @@ namespace TaxiDriver.EditorTools
         public static void Run()
         {
             CheckSpawnPose();
+            Check(Mathf.Abs(PlayerInput.Roll(new Vector3(0.01f, 0f, -1f))) < 1f, "teléfono en reposo");
+            Check(Mathf.Abs(PlayerInput.Roll(new Vector3(0.5f, -0.8660254f, 0f)) - 30f) < 0.01f, "giro a la derecha");
+            Check(Mathf.Abs(PlayerInput.Roll(new Vector3(-4.905f, 0f, -8.4957f)) + 30f) < 0.01f, "giro a la izquierda");
             CheckFreeDrive();
             CheckAvenueFlow();
             JourneyChecks.Run();

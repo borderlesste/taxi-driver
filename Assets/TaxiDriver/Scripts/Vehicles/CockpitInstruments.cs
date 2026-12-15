@@ -45,6 +45,7 @@ namespace TaxiDriver
             rear.transform.localPosition = new Vector3(0, 1.13f, -2.42f);
             rear.transform.localRotation = Quaternion.Euler(3f, 180f, 0);
             rear.depth = -5;
+            rear.opaqueSortMode = OpaqueSortMode.FrontToBack;
             rear.targetTexture = reflection;
             rear.aspect = 3.84f;
             rear.fieldOfView = 22f;

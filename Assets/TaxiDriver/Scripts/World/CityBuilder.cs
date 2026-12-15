@@ -74,12 +74,24 @@ namespace TaxiDriver
             shopSigns = ShopSigns.Create();
             entryGlass = MaterialFactory.Lit(new Color(0.08f, 0.16f, 0.21f), 0.9f, 0.34f);
             trim = MaterialFactory.Lit(new Color(0.74f, 0.62f, 0.42f), 0.55f, 0.62f);
+            // Opacos de delante hacia atrás. Pintura y rodadura escriben primero
+            // la profundidad para evitar sombrear de nuevo el asfalto debajo.
+            foreach (var material in stores) material.renderQueue = 2010;
+            foreach (var material in facades) material.renderQueue = 2010;
+            foreach (var material in houseWalls) material.renderQueue = 2010;
+            wheelPath.renderQueue = gutter.renderQueue = 2020;
+            asphalt.renderQueue = 2030;
+            lot.renderQueue = grass.renderQueue = 2040;
+            sidewalk.renderQueue = 2050;
             CityVisibility.Clear();
             BuildGround();
             BuildRoads();
             BuildBlocks();
             BuildRoundabout();
             BuildYard();
+            // El horizonte comparte materiales con las torres, pero está
+            // fuera del área de sombras de la ciudad y del retrovisor.
+            FlushBatches();
             BuildSkyline();
             BuildSignals();
             BuildSigns();
@@ -117,8 +129,18 @@ namespace TaxiDriver
         void BuildGround()
         {
             var g = new MeshBuilder();
-            g.Plane(new Vector3(CityLayout.N * CityLayout.Pitch / 2f, -0.02f, CityLayout.N * CityLayout.Pitch / 2f), new Vector2(1600, 1600), 6f);
-            var go = MeshBuilder.MakeObject("Suelo", g.Build("suelo"), grass, staticRoot, false, false);
+            // Todo el rectángulo central ya lo cubren aceras, cruces y asfalto.
+            // Mantener el suelo en los cuatro recortes que rodean la isleta.
+            float span = CityLayout.N * CityLayout.Pitch, mid = span * 0.5f;
+            float band = 800f - mid;
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float outer = mid + s * (mid + band * 0.5f);
+                g.Plane(new Vector3(outer, -0.02f, mid), new Vector2(band, 1600f), 6f);
+                g.Plane(new Vector3(mid, -0.02f, outer), new Vector2(span, band), 6f);
+            }
+            g.Plane(CityLayout.NodePos(CityLayout.RoundaboutNode), new Vector2(27f, 27f), 6f, -0.02f);
+            var go = MeshBuilder.MakeObject("Suelo", g.Build("suelo", false), grass, staticRoot, false, false);
             var col = go.AddComponent<BoxCollider>();
             col.center = new Vector3(CityLayout.N * CityLayout.Pitch / 2f, -0.52f, CityLayout.N * CityLayout.Pitch / 2f);
             col.size = new Vector3(1600, 1f, 1600);
@@ -438,7 +460,6 @@ namespace TaxiDriver
                             }
                         }
                     }
-                    B(roof).Plane(c, new Vector2(w, d), 6f, h + 0.01f);
                     // pretil
                     B(curb).Box(c + Vector3.up * h, new Vector3(w + 0.2f, 0.6f, d + 0.2f), new Vector2(3, 3), true);
                     if (h > 30f && rnd.NextDouble() < 0.6)
@@ -614,13 +635,16 @@ namespace TaxiDriver
                 {
                     var n = new Vector2Int(i, j);
                     if (CityLayout.Control(n) != NodeControl.TrafficLight) continue;
+                    TrafficLightHead horizontal = null, vertical = null;
                     foreach (var d in Dirs)
                     {
                         var from = n - new Vector2Int((int)d.x, (int)d.z);
                         if (!CityLayout.InGrid(from)) continue;
                         float roadHalf = Mathf.Abs(d.x) > 0.5f ? CityLayout.RowHalf(j) : CityLayout.ColHalf(i);
                         var pos = CityLayout.NodePos(n) - d * (CityLayout.HalfAlong(n, d) + 4.5f) + CityLayout.Right(d) * (roadHalf + 1.2f);
-                        var head = TrafficLightHead.Create(propsRoot, pos, d, n, roadHalf);
+                        bool onRow = Mathf.Abs(d.x) > 0.5f;
+                        var head = TrafficLightHead.Create(propsRoot, pos, d, n, roadHalf, onRow ? horizontal : vertical);
+                        if (onRow) horizontal = head; else vertical = head;
                         lightHeads.Add(head);
                     }
                 }

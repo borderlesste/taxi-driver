@@ -1,16 +1,24 @@
 # Taxi-Driver (nombre provisional)
 
-App Android para **aprender a manejar** con una simulación 3D: auto automático, auto manual y moto 125cc, en una ciudad con semáforos, señales, rotonda, tráfico y peatones. 12 lecciones puntuadas sobre 100 (se aprueba con 80) y examen final con certificado de práctica. Español e inglés.
+App Android para **aprender a manejar** con una simulación 3D en español e inglés. Puedes conducir un auto automático, un auto manual o una moto de 125 cc en una ciudad con semáforos, señales, rotonda, tráfico y peatones. El curso incluye 12 lecciones en auto y 11 en moto, ya que la moto omite la marcha atrás. El examen final forma parte del curso y otorga un certificado de práctica. Se aprueba con 80 puntos sobre 100.
 
-Motor: **Unity 6.3 LTS** (6000.3) con URP. Toda la ciudad, los vehículos y las pantallas se generan desde código (`Assets/TaxiDriver/Scripts`).
+El proyecto usa **Unity 6.3 LTS** (6000.3.27f2) con URP. La ciudad, la simulación y las pantallas se construyen en `Assets/TaxiDriver/Scripts`. Los dos coches del jugador se importan desde glTF.
+
+## Probar la conducción
+
+- En **Inicio**, elige automático o manual y abre **Garaje 3D**. Desliza para girar la cámara. El **Marea GT** naranja tiene propulsión trasera. El **Car Concept** amarillo conserva la tracción delantera. La carrocería se guarda sin cambiar el progreso por transmisión.
+- Toca **Conducir** en el garaje o **Conducción libre** en Inicio. Sales a la avenida con hasta 20 coches, cruces regulados y peatones. Las advertencias te ayudan a practicar sin cambiar las notas, las estrellas ni los desbloqueos del curso.
+- Toca **Arrancar**. En automático, selecciona **D** y usa el freno para contener el avance al ralentí. En manual y moto, mantén el embrague, sube a primera y suéltalo mientras das gas. Desliza el dedo hacia arriba sobre el acelerador o el freno para aumentar la presión.
+- El botón de cámara alterna entre la vista exterior, la cabina y el capó. La cabina del GT incluye un retrovisor y un cuadro de instrumentos. Mantén la flecha hacia abajo para mirar atrás desde cualquier vista. En pausa puedes reiniciar o volver al inicio.
+- Para seguir el curso puntuado, toca la tarjeta amarilla de la siguiente lección.
 
 ## Abrir y probar en tu equipo
 
-1. Instala **Unity Hub** y el editor **Unity 6.3 LTS** con el módulo **Android Build Support** (incluye SDK, NDK y OpenJDK).
-2. En Unity Hub: *Add > Add project from disk* y elige esta carpeta.
-3. Al abrir, el menú **Taxi-Driver > Configurar proyecto** se ejecuta solo: crea URP, materiales, la escena `Assets/Scenes/Main.unity` y los ajustes de Android. Si algo falla, ejecútalo a mano.
+1. Instala **Unity Hub** y la versión indicada en [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt) con el módulo **Android Build Support** (incluye SDK, NDK y OpenJDK).
+2. En Unity Hub, selecciona *Add > Add project from disk* y elige esta carpeta.
+3. Al abrir, **Taxi-Driver > Configurar proyecto** configura URP, los materiales, la escena `Assets/Scenes/Main.unity` y los ajustes de Android. Si algo falla, ejecútalo a mano.
 4. Pulsa **Play** para probar en el editor con el teclado (ver abajo).
-5. Para el teléfono: **Taxi-Driver > Compilar APK** → `Builds/TaxiDriver.apk`. Cópialo al Android (8.0 o superior) e instálalo.
+5. **Taxi-Driver > Compilar APK** genera `Builds/TaxiDriver.apk` para pruebas en Android ARM64 a partir de 8.0. Si ya tienes instalada una versión de GitHub, actualízala con el APK firmado del mismo flujo para conservar los datos.
 
 ### Controles de teclado (editor)
 
@@ -29,7 +37,25 @@ Motor: **Unity 6.3 LTS** (6000.3) con URP. Toda la ciudad, los vehículos y las 
 
 ## Compilar sin instalar Unity (GitHub Actions)
 
-El flujo `docs/ci/android.yml` compila el APK en GitHub. Para activarlo, cópialo a `.github/workflows/android.yml` desde la web de GitHub (Add file > Create new file), porque la app de Claude no tiene permiso para crear flujos. Necesita tres secretos del repo: `UNITY_LICENSE`, `UNITY_EMAIL` y `UNITY_PASSWORD` (guía: https://game.ci/docs/github/activation). El APK queda como artefacto descargable de la ejecución.
+El [flujo activo](.github/workflows/android.yml) se ejecuta desde [Actions](https://github.com/borderlesste/taxi-driver/actions/workflows/android.yml) manualmente o al subir cambios a `main` en los directorios definidos por el flujo. El archivo de `docs/ci` es una referencia histórica.
+
+El trabajo `compile-check` verifica el código C# con NuGet. El trabajo `build` ejecuta las comprobaciones de dinámica, modelo 3D, tráfico y guardado en Unity con `-tdChecks`. A continuación genera el APK y el AAB para Android ARM64 con IL2CPP. Descarga el artefacto de la ejecución correspondiente. Para instalar en el teléfono usa el APK. El AAB se reserva para distribución.
+
+La compilación usa los secretos de licencia de Unity y las cuatro variables de firma enumeradas en la cabecera del flujo. Consulta la [guía de activación de GameCI](https://game.ci/docs/github/activation). Si faltan todos los datos de firma se genera una compilación de prueba. Si la configuración está incompleta el flujo se detiene. Para conservar una partida al actualizar hacen falta el mismo identificador y certificado de firma.
+
+## Pruebas locales
+
+```sh
+dotnet build tools/compilecheck/compilecheck.csproj -nologo
+```
+
+La comprobación rápida usa referencias de UnityEngine 2021 y sustituye `PostFX`. La validación de URP y del editor requiere Unity. Para ejecutar las cuatro comprobaciones en el editor en modo por lotes antes de compilar ambos formatos, usa Unity CLI con licencia activa y el módulo Android instalado.
+
+```sh
+unity build . --target Android --execute-method TaxiDriver.EditorTools.BuildAndroid.Build --args "-tdChecks -tdBoth"
+```
+
+Consulta el [informe de reconstrucción](docs/REBUILD.md) y el [informe de seguridad](docs/SEGURIDAD.md) para los resultados y las limitaciones de las pruebas.
 
 ## Estructura
 
@@ -40,10 +66,11 @@ Assets/TaxiDriver/
   Scripts/Vehicles    física, cámaras, entrada, audio
   Scripts/Lessons     catálogo de lecciones y evaluación de reglas
   Scripts/Rendering   materiales, texturas y mallas procedurales, posprocesado
-  Scripts/UI          las 15 pantallas (UI Toolkit desde código)
+  Scripts/UI          pantallas y garaje interactivo (UI Toolkit desde código)
   Scripts/Services    anuncios, compras y cuenta (de prueba)
   Editor              configuración del proyecto y compilación
-  Resources           fuentes y modelo 3D
+  Resources           fuentes y modelos 3D
+tools/marea-gt.mjs    genera la carrocería GLB original del Marea GT con Node.js
 tools/compilecheck    comprobación del C# sin Unity (dotnet build)
 ```
 
@@ -55,5 +82,6 @@ tools/compilecheck    comprobación del C# sin Unity (dotnet build)
 
 ## Créditos
 
+- Marea GT, llantas y modelos de tráfico urbano creados para este proyecto. Para regenerar la carrocería, ejecuta `node tools/marea-gt.mjs` en la raíz. Unity monta las ruedas, la matrícula y las luces.
 - Modelo "Car Concept" © Khronos Group, CC BY 4.0 (ver [docs/licencias/CarConcept.md](docs/licencias/CarConcept.md)).
 - Fuentes Inter y Space Grotesk, SIL Open Font License 1.1 (`docs/licencias/`).

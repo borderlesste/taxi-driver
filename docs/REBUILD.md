@@ -1,0 +1,123 @@
+# Reconstrucción de Taxi-Driver para Android
+
+La reconstrucción parte de [61ff5ca](https://github.com/borderlesste/taxi-driver/commit/61ff5ca). La versión 0.1.16 incluye los cambios del simulador y de compilación en [bf2d039](https://github.com/borderlesste/taxi-driver/commit/bf2d039383e37393ee48a44da29bfc7e90c00f00). La 0.1.17 añade las correcciones de cruces, memoria de mallas y firma local en [2c04835](https://github.com/borderlesste/taxi-driver/commit/2c048355bd44c0f2648b363e52a11592e8739ea3). Se trabajó directamente en `main`.
+
+## Qué probar
+
+En Inicio, selecciona auto automático o manual y abre **Garaje 3D**. Desliza en horizontal o vertical para examinar el Marea GT, alterna con el Car Concept y toca **Conducir**. También se puede entrar directamente por **Conducción libre**. El automático permite probar la salida al ralentí, la distancia de frenado y el cambio de dirección. El manual permite practicar el embrague. El recorrido libre parte de la avenida y admite hasta 20 vehículos de tráfico, además de peatones. Muestra avisos y tiempo transcurrido sin asignar notas. La tarjeta amarilla sigue abriendo el curso puntuado.
+
+| Área | Comportamiento que se puede observar |
+| --- | --- |
+| Conducción | Las ruedas delanteras giran con ángulos distintos en curva. La dirección se limita con la velocidad. La frenada reparte la carga entre ejes y modula la presión según el deslizamiento. El selector impide invertir la marcha mientras el coche sigue rodando en sentido contrario. |
+| Tráfico | El cálculo de parada tiene en cuenta el parachoques. La velocidad de aproximación depende de la distancia y del movimiento del coche de delante. Los peatones comprueban el tiempo disponible para cruzar con semáforo. |
+| Ciudad | Asfalto con relieve, huellas de rodadura, desagües, aceras, arbolado y fachadas con más profundidad. La luz y la niebla separan los planos a distancia. Las guías del circuito están cerca del suelo. |
+| Cámaras | La posición de la cabina sigue la columna del volante del modelo. La mirada anticipa los giros a partir de la rotación del chasis. El botón de vista trasera funciona mientras se mantiene pulsado. |
+| Sonido | El motor de cuatro tiempos sigue las revoluciones y la carga. Hay capas separadas para rodadura, viento y pérdida de adherencia. |
+
+Se conserva el modelo [Car Concept](licencias/CarConcept.md). La portada se dibuja con una cámara temporal dentro del mundo 3D. Para limitar el coste en móvil se agrupa geometría estática y solo se usan los coches de tráfico más detallados en calidad alta. La ciudad sigue siendo procedural, las físicas son aproximadas y el sonido es sintético. Las puntuaciones sirven para practicar.
+
+## Revisión del repositorio y compilación
+
+La [ejecución 15](https://github.com/borderlesste/taxi-driver/actions/runs/48902471593) entregó binarios aunque falló el chequeo rápido. Se sustituyó una ruta temporal de DLL en `tools/compilecheck/compilecheck.csproj` por una dependencia NuGet con versión fija y se retiró la tolerancia a fallos del trabajo. La comprobación rápida usa referencias antiguas y un sustituto para los efectos URP. La compilación completa usa las bibliotecas del Editor.
+
+Se fijó Unity 6000.3.27f2 dentro de la rama 6.3 LTS. El Editor local 6000.7.0f1 no pudo iniciar la importación por falta del cliente de licencias. Se usó el [flujo de GitHub Actions](https://github.com/borderlesste/taxi-driver/actions/runs/48908406235) con el módulo de Android. El flujo prepara los archivos de firma en un directorio temporal fuera de la caché. Solo publica el APK y el AAB como artefactos de la ejecución.
+
+## Resultados de las pruebas
+
+La [ejecución 16](https://github.com/borderlesste/taxi-driver/actions/runs/48908406235) terminó los dos trabajos correctamente. Unity registró `DynamicsChecks OK`, `TrafficChecks OK` y `SaveChecks OK`. Los dos formatos se generaron con cero errores. El APK y el AAB tienen el mismo certificado que el APK 15. En el Galaxy S9+ con Android 10 se comprobó el identificador y la huella del APK anterior, se instaló la versión 16 con `adb -d install -r` y Android confirmó el código de versión 16. No se borraron datos ni se desinstaló la aplicación.
+
+La revisión posterior detectó que una vuelta de conducción libre generaba dos peatones en el mismo acceso. Se pasó de 18 entradas a 17 pasos únicos. El semáforo se evaluaba al entrar el centro del coche en el cruce. Ahora se interpola el instante en que el frente atraviesa la línea. El PARE requiere una velocidad de hasta 0,4 km/h en los 2 metros anteriores, sin temporizador. Son tolerancias elegidas para la simulación. Las mallas estáticas de la ciudad liberan su copia de CPU tras enviarse a la GPU y solo generan tangentes para los materiales con mapa de normales.
+
+La [ejecución 17](https://github.com/borderlesste/taxi-driver/actions/runs/48961835295) confirmó los tres grupos de pruebas en Unity y generó los dos formatos sin errores. Se verificaron el cambio de fase de semáforo durante el cruce, la deduplicación de peatones y las paradas en los cuatro sentidos.
+
+En una instalación limpia de la versión 16 se probó el arranque en inglés, el acceso como invitado, el cambio al español, la selección del automático, el arranque del motor, el avance en D, las tres cámaras, la pausa y la vuelta al inicio. El emulador con Android 17 (API 37) usó traducción de ARM64. Con Vulkan por software se registró un fallo de asignación de memoria y un cierre de Unity. Con OpenGL ES sobre la GPU anfitriona se llegó a la conducción. El rendimiento del emulador no permite estimar el de un teléfono.
+
+La vista de cabina y la exterior mostraron el coche atravesado en la avenida. En [ae1aab1](https://github.com/borderlesste/taxi-driver/commit/ae1aab12b819b79f67078c7ab01451d970f6d56c) se sincronizan el cuerpo físico y la orientación visual al salir, se crea el tráfico directamente en su posición inicial y se compacta el velocímetro. El modelo del jugador lleva una matrícula de práctica generada localmente.
+
+## Entrega 0.1.18
+
+La [ejecución 18](https://github.com/borderlesste/taxi-driver/actions/runs/48962876846) pasó la comprobación de C# en 19 s. En el primer intento, Gradle no pudo resolver el complemento de Android 9.1.1. Se comprobó que su descriptor estaba disponible en Google Maven. Se repitió únicamente el trabajo fallido, con el mismo commit y las mismas dependencias. La segunda ejecución del trabajo duró 13 min 56 s. Los registros incluyen `DynamicsChecks OK`, `TrafficChecks OK`, `SaveChecks OK` y dos compilaciones con cero errores.
+
+| Formato | Bytes | SHA-256 |
+| --- | ---: | --- |
+| APK | 47 916 948 | `b9dfaa06545505be1a8fcf944e74be322d59cdfa15da827e2b238da130cf9ceb` |
+| AAB | 47 831 665 | `ab11d46a849a7d811bc7e0630aaaf6fec3710b9cb6660b865f3acc4d20a4d579` |
+
+El APK usa `com.TaxiDriver.TaxiDriver`, versión 0.1.18, código 18, API mínima 26 y objetivo 36. Incluye IL2CPP para ARM64. `apksigner` verificó el APK y `jarsigner` verificó el AAB. El almacén de confianza de Java no pudo validar una cadena pública para el certificado de la aplicación. Se comprobó por separado con `keytool` que el certificado del AAB coincide con el del APK y con el APK 15 firmado anteriormente. No se publicó en Google Play.
+
+## Deportivo y tráfico de la versión 0.1.19
+
+El [cambio de juego](https://github.com/borderlesste/taxi-driver/commit/2a654c6262e36ce4736b21ddc999a5e5b979a24d) añade el **Marea GT**. Es un diseño propio con capó de fibra, tomas laterales, alerón, difusor, doble salida, luces por circuito y un habitáculo con volante a la izquierda. La carrocería tiene 21 mallas, 25 693 vértices y 34 466 triángulos. Dos generaciones consecutivas dieron el mismo SHA-256. glTF Validator 2.0.0-dev.3.10 devolvió cero errores y cero advertencias. Sus 21 notas corresponden a coordenadas de textura que el GLB deja disponibles para el montaje en Unity.
+
+En `SportWheels.cs` se comparten las mallas de las cuatro ruedas. Las pinzas siguen la dirección sin girar con el disco. `VehicleSpec.cs` define un perfil simulado de 1 410 kg, 320 Nm a 4 500 rpm, cinco relaciones y propulsión trasera. La altura de cada eje se compensa según la carga estática. Las superficies usan materiales URP y dos mapas de reflexión sintéticos, uno para el estudio y otro para la ciudad. Los reflejos no reproducen los vehículos en movimiento.
+
+Hay doce posiciones planificadas para el comienzo del recorrido libre. Nueve coches siguen circuitos de regreso a la avenida y otros ocho coches se distribuyen por los barrios. La simulación considera separación, velocidad relativa, ángulo muerto, peatones y espacio de salida. Ante una salida obstruida durante cinco segundos, el coche detenido puede elegir otra dirección permitida por su carril y volver a evaluar la prioridad. Las tres carrocerías urbanas comparten mallas y controlan sus luces por separado.
+
+### Prueba aislada de circulación
+
+Se ejecutó el código de planificación y avance de `TrafficCar` con `TrafficRules` y `CityLayout` en un banco temporal de C#. Se sustituyeron el reloj, las operaciones vectoriales y los cuerpos cinemáticos de Unity. Se usaron las doce salidas de `AvenueFlow` y ocho salidas adicionales con semillas controladas. Se midió la intersección de rectángulos orientados de 4,30 por 1,80 m en cada paso.
+
+| Simulaciones | Duración de cada una | Frecuencia | Coches | Espera máxima por debajo de 0,1 m/s | Solapamientos entre coches de tráfico |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 300 s | 30 Hz | 20 | 30 s | 0 |
+| 10 | 600 s | 50 Hz | 20 | 37 s | 0 |
+
+Este ensayo mantuvo al jugador parado en la salida y omitió los peatones. Es una prueba de trayectorias con semillas concretas. El comportamiento de las colisiones físicas, del renderizado y de los controles se debe evaluar por separado en el dispositivo.
+
+### Prueba en el Galaxy S9+ con Android 10
+
+La [ejecución 19](https://github.com/borderlesste/taxi-driver/actions/runs/49418864629) pasó la comprobación rápida de C# y los cuatro grupos de pruebas de Unity, incluidos `SportChecks` y `TrafficChecks`. Unity generó ambos formatos con cero errores. Se comparó el APK instalado en el Galaxy con el artefacto de la versión 16. Las huellas de los archivos eran idénticas. Se verificó que los certificados de la instalación anterior, el APK 19 y el AAB 19 coincidían antes de actualizar con `adb -d install -r`.
+
+| Formato | Bytes | SHA-256 |
+| --- | ---: | --- |
+| APK | 48 630 886 | `ef51c824613d36e96d05f5f1681acec6007bff96ce951d931767037e4acb3d56` |
+| AAB | 48 545 730 | `849317e80b872a45cfc65310a2b2360295fca8a27732a9cb1924bbb3e5225702` |
+
+En la versión 16 el coche se presentaba atravesado en la avenida. En la versión 19 apareció en el carril derecho, orientado en el sentido de circulación. El inicio conservó el idioma, la transmisión manual, las tres estrellas y la segunda lección disponible. Se probó el selector de las dos carrocerías, la entrada desde el garaje, el arranque en punto muerto, las tres cámaras, la pausa y el regreso al inicio. En otra práctica, con transmisión automática, el coche llegó a 34 km/h en D2 y se detuvo en D1 detrás de la fila ante el semáforo rojo. Se restauró la selección manual. No se detectaron excepciones de Unity o AndroidRuntime en la salida del proceso durante esas comprobaciones.
+
+La vista interior dejó a la vista los extremos de los pilares y la cámara de capó quedaba demasiado adelantada. Las pruebas de importación de mallas y de orientación de salida no detectaban estos problemas de encuadre.
+
+## Cabina revisada en la versión 0.1.20
+
+El [cambio de cabina](https://github.com/borderlesste/taxi-driver/commit/2296458337c4d4765a17b41d5749e76cb3ed0ce7) une el techo y los pilares, cubre el espacio hacia los pasos de rueda y mueve la cámara de capó. Se añadió un cuadro de instrumentos con la velocidad, la marcha y las revoluciones. La cámara de retrovisor solo genera imágenes cuando se mira hacia delante desde la cabina del GT. Su textura de 384 por 100 píxeles se actualiza como máximo a 8 Hz en calidad baja o 15 Hz en las demás. Estos límites son independientes de la frecuencia de la pantalla principal.
+
+El modelo de esta entrega tiene 22 mallas, 28 974 vértices y 38 278 triángulos antes de montar las ruedas. La generación repetida produjo el mismo archivo. El validador de glTF registró cero errores, cero advertencias y 22 avisos informativos de coordenadas UV disponibles para Unity. Se ampliaron `SportChecks` para detectar la ausencia del retrovisor y `SaveChecks` para revisar la preferencia de carrocería en partidas anteriores y actuales.
+
+### Paquetes de Android
+
+La [ejecución 20](https://github.com/borderlesste/taxi-driver/actions/runs/49422411263) pasó la comprobación de C# en 15 segundos y el trabajo de Android en 13 minutos y 44 segundos. Unity registró `DynamicsChecks OK`, `SportChecks OK`, `TrafficChecks OK` y `SaveChecks OK`. Ambas compilaciones terminaron con cero errores.
+
+| Formato | Bytes | SHA-256 |
+| --- | ---: | --- |
+| APK | 48 716 002 | `f3e19b68fd40bb45933b82d20e9497bdffa1cdb1be079d624970809325d6d52d` |
+| AAB | 48 630 856 | `1a8d8767abaf572352883de85ccc6dbe6f0f100ca59c865191eb4efa1dee19e6` |
+
+El APK contiene `com.TaxiDriver.TaxiDriver`, versión 0.1.20, código 20, API mínima 26 y objetivo 36, arquitectura ARM64. `apksigner` verificó la firma y `jarsigner` verificó la del AAB con la misma advertencia de cadena de confianza de Java que en la 18. Se verificó la coincidencia del certificado de ambos con el de la instalación anterior. El Galaxy S9+ confirmó la actualización sin desinstalar, el código 20 y el arranque. Se conservó el progreso visible en el menú. No se distribuyó en Google Play.
+
+### Verificación de la versión 20 en Android
+
+En el Galaxy S9+ con Android 10 se abrió el garaje, se giró el coche y se verificaron cuatro ángulos. En la cabina se ven los pilares unidos al techo, el tablero y el retrovisor. En la vista de capó se ve el frente del coche. En conducción libre se observó tráfico transversal y una fila ante el semáforo. El automático pasó de P a D, se registraron 21 km/h en D2 y se frenó hasta 0 km/h antes de seleccionar P. Tras volver al inicio quedó seleccionado el manual, con las tres estrellas y la segunda lección disponibles. No se observaron errores de Unity ni AndroidRuntime en los registros filtrados del proceso durante las pruebas.
+
+En el emulador local con Android 17, traducción ARM64 y OpenGL ES, se actualizó la versión 18 a la 20. El retrovisor mostró el alejamiento del paso de cebra y el cambio de posición de otros coches. Se comprobó la transición de P a D1 y de 0 a 9 km/h en la cabina y el indicador principal. El volante puede tapar la parte inferior de los dígitos del cuadro interior. El indicador del HUD permanece visible. La traducción ARM64 ralentizó considerablemente el emulador.
+
+### Medición de fluidez en el Galaxy
+
+Se tomaron dos muestras breves con el APK de publicación, resolución de pantalla 2220 × 1080 en horizontal, coche del jugador detenido en la avenida y tráfico activo. Se leyeron los tiempos de presentación de la superficie de Unity con `dumpsys SurfaceFlinger --latency`, descartando el historial anterior a la muestra, duplicados y marcas sin presentar. Se midió la memoria del proceso con `dumpsys meminfo` al terminar cada muestra.
+
+| Cámara | Intervalos | Duración | FPS medios | Mediana | Percentil 95 | PSS total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Exterior | 182 | 8,63 s | 21,1 | 49,98 ms | 50,03 ms | 342 733 KiB |
+| Cabina | 186 | 8,55 s | 21,8 | 49,97 ms | 50,03 ms | 343 836 KiB |
+
+Hubo 3 y 2 intervalos superiores a 50,5 ms, respectivamente. Los máximos fueron de 66,66 y 66,75 ms. Una muestra por cámara no permite aislar la causa ni comparar rendimientos sostenidos, especialmente durante una sesión larga o con el teléfono caliente. En este dispositivo la práctica quedó por debajo de 30 FPS en ambas muestras. Como siguiente medición conviene trazar por separado la carga de dibujado de la ciudad, las sombras y la física durante un recorrido repetible. No se tomaron perfiles de CPU ni volcados de memoria. Las capturas y los ficheros de tiempos y memoria se guardaron en la carpeta local `Builds/TaxiDriver-0.1.20/Pruebas`.
+
+## Comprobaciones reproducibles
+
+1. Ejecutar `dotnet build tools/compilecheck/compilecheck.csproj -nologo`. Pasó localmente y en GitHub. La compilación local adicional con referencias de Unity 6000.7 terminó sin errores y con cuatro advertencias de API obsoleta.
+2. En un Editor con licencia, ejecutar el método de compilación con `-tdChecks -tdBoth` como se indica en el [README](../README.md). Los cuatro conjuntos de pruebas se encuentran en `Assets/TaxiDriver/Editor`.
+3. Comparar el identificador y el certificado con la versión instalada usando `aapt dump badging` y `apksigner verify --print-certs`. Verificar el AAB con `jarsigner -verify`. Actualizar con `adb -d install -r` sin desinstalar ni limpiar datos.
+4. En el dispositivo, comparar el progreso antes y después, entrar en conducción libre, cambiar de cámara, arrancar, probar los pedales y volver al curso. Revisar los errores de Unity y AndroidRuntime del proceso del juego.
+
+El [informe de seguridad](SEGURIDAD.md) explica las pruebas de persistencia y los límites de la revisión. El chequeo de paquetes NuGet se limita al proyecto auxiliar de C#. GitHub también advirtió del cambio de entorno Node.js de algunas acciones. Conviene revisar sus versiones antes de la próxima actualización del flujo.
+
+Para el diagnóstico se consultaron las guías locales de Unity CLI (`SKILL.md`, `references/build-run-test.md`, `references/auth-license-cloud.md`), iluminación de escena (`light-scene/SKILL.md`, `references/diagnose.md`) y pruebas de Android (`android-emulator-qa/SKILL.md` y `android-performance/SKILL.md`).

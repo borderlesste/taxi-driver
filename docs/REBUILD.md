@@ -160,3 +160,40 @@ La [ejecución 22](https://github.com/borderlesste/taxi-driver/actions/runs/4952
 | --- | ---: | --- |
 | TaxiDriver.apk | 48 789 234 | `dd3568a4384d01a9517d3ec4c1302b6c48a56f0a89db9231c56fa2dc7d88e0b4` |
 | TaxiDriver.aab | 48 704 080 | `4b00f5f34d7e78e9527d0a09e7441da2929ad9667413f5da3e98227fb8102305` |
+
+## Color, sombras y prueba de conducción 0.1.24
+
+La [compilación 23](https://github.com/borderlesste/taxi-driver/actions/runs/49583876507) trasladó ACES y los ajustes de color a una tabla LogC de 48³ muestras. El shader de la tabla conserva el orden de ACES, balance de blancos, contraste y saturación. Está especializado para los efectos activos en `PostFX.cs`. Volver a comprobarlo si se incorporan curvas, mezcla de canales u otros ajustes. Se desactivó el cálculo de luces adicionales porque la escena solo tiene un sol y usa materiales emisivos para faros y señales. La configuración solicita prerrotación en Vulkan.
+
+La cámara comprueba el cuerpo de cada actor y el volumen de su sombra hasta por debajo del suelo. Se preservan las sombras que pueden entrar en pantalla aunque el actor quede fuera. En cabina se mantiene un margen para el espejo. Cuando se descartan ambos, la simulación y la fase de marcha continúan. El peatón recupera su pose actual antes del siguiente dibujo visible.
+
+La [compilación 24](https://github.com/borderlesste/taxi-driver/actions/runs/49589777808) conserva el primer tramo de la curva de la tabla lineal anterior para mantener información cerca de negro. `CityBuilder` agrupa la geometría opaca de cada manzana para la profundidad del sol, sin duplicar el sombreado en las mallas de color. Se conservan posiciones y normales. Este agrupamiento se limita a los materiales opacos sin recorte de alfa. Se mantienen las calidades de imagen, las distancias de sombra, los modelos, el antialiasing, el filtro gaussiano de bloom y los itinerarios.
+
+### Verificación
+
+- C# compiló en local y en GitHub. Las dos compilaciones de Unity aprobaron dinámica, coche, tráfico, guardado, 6.000 trayectos en coche y 2.450 a pie. Se comprobaron las ocho esquinas de la caja de cada tipo de actor y su proyección. En la 24 se validaron además las posiciones, normales e índices de dos edificios combinados para sombras.
+- El [medidor](../tools/android/Measure-Drive.ps1) volvió a calcular 32,97 FPS en los 284 intervalos de la prueba en automático de la versión 22. La prueba reproducida de 601 intervalos en manual dio 51,24 FPS. Se probó por separado con entradas sintéticas regulares, marcas repetidas y una pérdida de solapamiento en el historial. Los registros brutos se guardan fuera del repositorio.
+- Se hicieron capturas del punto de partida a 1480 × 720 en el mismo emulador Android 17 con traducción ARM64 y OpenGL ES. Se comparó un píxel de cada dos en cada eje, sin reescalar las imágenes. La tabla indica la media de las diferencias absolutas entre canales RGB de 8 bits con respecto a la versión 22. El reloj y el tráfico cambian de una toma a otra. Las mediciones son locales a los rectángulos indicados y no demuestran igualdad en toda la escena.
+
+| Cámara y zona | Rectángulo [x0,y0,x1,y1) | 23 frente a 22 | 24 frente a 22 |
+| --- | --- | ---: | ---: |
+| Exterior, árbol | 944,82,1140,284 | 5,13 | 0,76 |
+| Exterior, carrocería | 599,362,884,576 | 2,03 | 0,63 |
+| Exterior, asfalto | 344,400,560,568 | 1,75 | 0,71 |
+| Exterior, fachada | 316,152,464,266 | 0,65 | 0,43 |
+| Cabina, asfalto | 581,309,886,369 | 0,63 | 0,77 |
+| Cabina, tablero | 587,436,895,528 | 1,87 | 0,32 |
+| Cabina, fachada | 311,146,456,250 | 0,73 | 0,38 |
+
+En el emulador se inició el motor del automático, se pasó de P a D1 y se comprobó el desplazamiento a 8 km/h en cabina, capó y exterior con tráfico en marcha. El registro filtrado de Unity y AndroidRuntime no mostró excepciones durante la prueba.
+
+### Paquetes, instalación y límites
+
+El Galaxy S9+ conectado por USB aceptó las dos actualizaciones con `adb install -r`. El gestor de paquetes confirmó el código de versión 24. El teléfono mantuvo el bloqueo seguro activo. No se midieron FPS de conducción de las versiones 23 y 24 en el Galaxy ni se verificó allí la imagen con Vulkan. Queda pendiente la comparación en el dispositivo durante recorridos sostenidos a la misma calidad y temperatura inicial. Los resultados del emulador no permiten certificar 60 FPS en el Galaxy.
+
+| Archivo | Bytes | SHA-256 |
+| --- | ---: | --- |
+| TaxiDriver.apk | 48 768 370 | `bb4b8c932835c6d1d30decc80052616bf7c48e76e81b018a6f756d741bde58e2` |
+| TaxiDriver.aab | 48 683 251 | `b19f07000024185c53bc0e81015ecaf7d554d333676630a0315a2468f0d61d66` |
+
+Las firmas del APK y el AAB coinciden con el certificado de publicación anterior. El APK ARM64 conserva los permisos y no habilita depuración. Java validó la firma del AAB y advirtió sobre el certificado autofirmado, la cadena PKIX y la falta de sello de tiempo. No se modificaron las credenciales ni se publicó en Google Play. Estas comprobaciones cubren los paquetes y los cambios gráficos de esta entrega.

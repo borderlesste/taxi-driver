@@ -12,6 +12,7 @@ namespace TaxiDriver.EditorTools
         {
             CheckSpawnPose();
             CheckShadowVolume();
+            CheckBlockShadows();
             Check(Mathf.Abs(PlayerInput.Roll(new Vector3(0.01f, 0f, -1f))) < 1f, "teléfono en reposo");
             Check(Mathf.Abs(PlayerInput.Roll(new Vector3(0.5f, -0.8660254f, 0f)) - 30f) < 0.01f, "giro a la derecha");
             Check(Mathf.Abs(PlayerInput.Roll(new Vector3(-4.905f, 0f, -8.4957f)) + 30f) < 0.01f, "giro a la izquierda");
@@ -241,6 +242,39 @@ namespace TaxiDriver.EditorTools
             Check(TrafficRules.CarGap(fwd * 4f, fwd, 4f, fwd, Vector3.zero) <= 0f, "contacto inminente");
             Check(Pedestrian.WalkClearance(fwd, fwd, Vector3.right) == 0f, "jugador sobre el paso");
             Check(float.IsPositiveInfinity(Pedestrian.WalkClearance(fwd + Vector3.right * 4f, fwd, Vector3.right)), "peatón puede reanudar");
+        }
+
+        static void CheckBlockShadows()
+        {
+            var color = new MeshBuilder();
+            var depth = new MeshBuilder();
+            for (int i = 0; i < 2; i++)
+            {
+                var piece = new MeshBuilder();
+                piece.Box(new Vector3(8 + i * 15, 0, 12), new Vector3(9, 6, 8), Vector2.one);
+                color.AppendBatch(piece, true);
+                depth.AppendBatch(piece, false);
+            }
+            var a = color.Build("Color", false);
+            var b = depth.Build("Sombra", false);
+            try
+            {
+                Check(a.vertexCount == 40 && b.vertexCount == a.vertexCount, "vértices de sombras");
+                Check(a.uv.Length == a.vertexCount && b.uv.Length == 0, "canales de sombras");
+                var vertices = a.vertices;
+                var shadow = b.vertices;
+                var normals = a.normals;
+                var shadowNormals = b.normals;
+                for (int i = 0; i < vertices.Length; i++)
+                    Check(vertices[i] == shadow[i] && normals[i] == shadowNormals[i], "silueta y normales de la manzana");
+                var indices = b.triangles;
+                Check(indices.Length == 60 && indices[30] == 20 && indices[59] == 39, "índices de la segunda casa");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(a);
+                UnityEngine.Object.DestroyImmediate(b);
+            }
         }
 
         static void CheckShadowVolume()

@@ -101,7 +101,10 @@ namespace TaxiDriver
             CityVisibility.BatchStreetFurniture(propsRoot, staticRoot);
         }
 
-        void FlushBatches()
+        bool Casts(Material m) => m != asphalt && m != wheelPath && m != gutter && m != marking &&
+            m != markingYellow && m != grass && m != lot;
+
+        void FlushBatches(bool separateShadows = false)
         {
             foreach (var pair in grove)
             {
@@ -113,7 +116,7 @@ namespace TaxiDriver
             foreach (var kv in batches)
             {
                 if (kv.Value.Empty) continue;
-                bool shadows = kv.Key != asphalt && kv.Key != wheelPath && kv.Key != gutter && kv.Key != marking && kv.Key != markingYellow && kv.Key != grass && kv.Key != lot;
+                bool shadows = !separateShadows && Casts(kv.Key);
                 // Solo el asfalto con mapa de normales requiere tangentes. Estos lotes no
                 // intervienen en colisiones ni en la combinación posterior de propsRoot.
                 var mesh = kv.Value.Build(kv.Key.name, kv.Key.IsKeywordEnabled("_NORMALMAP"));
@@ -273,11 +276,12 @@ namespace TaxiDriver
         {
             float P = CityLayout.Pitch;
             int N = CityLayout.N;
-            // Las calzadas tienen su propio lote. Separar las manzanas en franjas
-            // mantiene el orden de generación y permite recortar sus sombras.
+            // La cámara usa las texturas originales por franja. El sol solo
+            // necesita una malla opaca por manzana, con la misma geometría.
             FlushBatches();
             for (int i = 0; i < N; i++)
             {
+                var strip = new Dictionary<Material, MeshBuilder>();
                 for (int j = 0; j < N; j++)
                 {
                     float x0 = i * P + CityLayout.ColHalf(i), x1 = (i + 1) * P - CityLayout.ColHalf(i + 1);
@@ -302,8 +306,26 @@ namespace TaxiDriver
                         case Zone.Avenue: BuildTowers(inner, 10f, 26f, 2); break;
                         default: BuildTowers(inner, 16f, 58f, 3); break;
                     }
+                    var depth = new MeshBuilder();
+                    foreach (var pair in batches)
+                    {
+                        if (!strip.TryGetValue(pair.Key, out var color))
+                            strip[pair.Key] = color = new MeshBuilder();
+                        color.AppendBatch(pair.Value, true);
+                        if (Casts(pair.Key)) depth.AppendBatch(pair.Value, false);
+                    }
+                    batches.Clear();
+                    if (!depth.Empty)
+                    {
+                        var mesh = depth.Build("Sombra de manzana", false);
+                        mesh.UploadMeshData(true);
+                        var caster = MeshBuilder.MakeObject(mesh.name, mesh, curb, staticRoot);
+                        caster.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+                        caster.isStatic = true;
+                    }
                 }
-                FlushBatches();
+                foreach (var pair in strip) batches.Add(pair.Key, pair.Value);
+                FlushBatches(separateShadows: true);
             }
         }
 

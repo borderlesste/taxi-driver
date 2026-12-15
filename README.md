@@ -58,6 +58,17 @@ unity build . --target Android --execute-method TaxiDriver.EditorTools.BuildAndr
 
 Consulta el [informe de reconstrucción](docs/REBUILD.md) y el [informe de seguridad](docs/SEGURIDAD.md) para los resultados y las limitaciones de las pruebas.
 
+### Medir los fotogramas durante la conducción
+
+El [medidor para PowerShell 7](tools/android/Measure-Drive.ps1) lee las presentaciones de la superficie de Unity con ADB por USB. Se probó el formato de la capa en el Galaxy S9+ con Android 10. Inicia la conducción libre, espera a que el coche se mueva y mantén la misma cámara, calidad, vehículo y recorrido en las dos versiones. Registra también la temperatura y el estado térmico de Android.
+
+```powershell
+./tools/android/Measure-Drive.ps1 -Adb "$env:LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe" -Seconds 60 -Label avenida
+./tools/android/Measure-Drive.ps1 -Replay Logs/avenida-frames.txt
+```
+
+La salida incluye FPS, percentiles del intervalo entre fotogramas, la pausa más larga y el porcentaje dentro de 17,5 ms. El presupuesto a 60 Hz es de 16,67 ms. Se admite un pequeño margen al contar presentaciones de un refresco. Si se pierde el solapamiento de las muestras, se descarta la captura. Los datos quedan en `Logs/`, fuera de Git. La herramienta no controla el coche ni distingue una parada de un trayecto.
+
 ## Estructura
 
 ```

@@ -24,6 +24,17 @@ namespace TaxiDriver
             foreach (int index in source.t) t.Add(offset + index);
         }
 
+        // Los lotes de una manzana ya están en coordenadas de ciudad.
+        // El pase de profundidad de opacos solo usa posiciones y normales.
+        public void AppendBatch(MeshBuilder source, bool includeUV)
+        {
+            int offset = v.Count;
+            v.AddRange(source.v);
+            n.AddRange(source.n);
+            if (includeUV) uv.AddRange(source.uv);
+            foreach (int index in source.t) t.Add(offset + index);
+        }
+
         // Volumen irregular con normales suaves, UV continuas y silueta distinta en cada rama.
         public void LeafCluster(Vector3 center, Vector3 radius, int seed, int sides)
         {
@@ -156,7 +167,9 @@ namespace TaxiDriver
         {
             var m = new Mesh { name = name };
             if (v.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(t, 0);
+            m.SetVertices(v); m.SetNormals(n);
+            if (uv.Count > 0) m.SetUVs(0, uv);
+            m.SetTriangles(t, 0);
             m.RecalculateBounds();
             if (tangents) m.RecalculateTangents();
             return m;

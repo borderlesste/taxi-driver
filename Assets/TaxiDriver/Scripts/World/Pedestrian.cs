@@ -244,7 +244,9 @@ namespace TaxiDriver
         }
 
         bool poseDirty;
-        void LateUpdate()
+        // StreetActor aplica la pose antes de dibujar el cuerpo o su sombra.
+        // La fase de marcha y todo el recorrido siguen en el paso físico.
+        internal void ApplyPose()
         {
             if (!poseDirty) return;
             poseDirty = false;

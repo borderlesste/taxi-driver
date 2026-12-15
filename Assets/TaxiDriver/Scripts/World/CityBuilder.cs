@@ -273,7 +273,11 @@ namespace TaxiDriver
         {
             float P = CityLayout.Pitch;
             int N = CityLayout.N;
+            // Las calzadas tienen su propio lote. Separar las manzanas en franjas
+            // mantiene el orden de generación y permite recortar sus sombras.
+            FlushBatches();
             for (int i = 0; i < N; i++)
+            {
                 for (int j = 0; j < N; j++)
                 {
                     float x0 = i * P + CityLayout.ColHalf(i), x1 = (i + 1) * P - CityLayout.ColHalf(i + 1);
@@ -299,6 +303,8 @@ namespace TaxiDriver
                         default: BuildTowers(inner, 16f, 58f, 3); break;
                     }
                 }
+                FlushBatches();
+            }
         }
 
         static Rect Shrink(Rect r, Vector3 avoid, float d)
@@ -754,7 +760,7 @@ namespace TaxiDriver
             // fuera de cámara sin simplificar ni una rama del modelo original.
             MeshBuilder Sector(Material material)
             {
-                var key = (material, Mathf.FloorToInt((p.x + 22) / 144f), Mathf.FloorToInt((p.z + 22) / 144f));
+                var key = (material, Mathf.FloorToInt((p.x + 22) / 144f), Mathf.FloorToInt((p.z + 22) / CityLayout.Pitch));
                 if (!grove.TryGetValue(key, out var mesh)) grove[key] = mesh = new MeshBuilder();
                 return mesh;
             }

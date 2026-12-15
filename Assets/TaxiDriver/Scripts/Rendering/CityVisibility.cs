@@ -54,7 +54,51 @@ namespace TaxiDriver
         // Solo el volumen macizo común a todas las plantas. Se exige que los
         // ocho vértices queden tras una misma fachada, conservando las sombras.
         static readonly List<Bounds> walls = new List<Bounds>(200);
-        public static void Clear() => walls.Clear();
+        static readonly Plane[] planes = new Plane[6];
+        static int frame = -1;
+        static Vector3 ray;
+        static float shadowReach;
+
+        public static void Clear()
+        {
+            walls.Clear();
+            frame = -1;
+        }
+
+        // Barrido conservador de la caja hasta debajo de la cota más baja
+        // de la calle. Incluye ventanas, paredes y suelo que reciben sombra.
+        public static Bounds ShadowVolume(Bounds body, Vector3 sunlight)
+        {
+            var end = body.center + sunlight * (Mathf.Max(0, body.max.y + 1f) / -sunlight.y);
+            var sweep = new Bounds((body.center + end) * .5f, body.size);
+            sweep.Encapsulate(body);
+            sweep.Encapsulate(new Bounds(end, body.size));
+            sweep.Expand(1f);
+            return sweep;
+        }
+
+        public static void Visibility(DriveCamera camera, Vector3 pos, Vector3 extent, out bool visible, out bool casts)
+        {
+            visible = casts = true;
+            if (!camera || !camera.cam || camera.mode == CameraMode.Orbit) return;
+            var eye = camera.transform.position;
+            // El espejo ve detrás del conductor y puede recibir sombras
+            // de objetos más allá de su plano lejano.
+            if (camera.mode == CameraMode.Cockpit && (eye - pos).sqrMagnitude < 155f * 155f) return;
+            if (frame != Time.frameCount)
+            {
+                frame = Time.frameCount;
+                GeometryUtility.CalculateFrustumPlanes(camera.cam, planes);
+                ray = EnvironmentSetup.Sun ? EnvironmentSetup.Sun.transform.forward : Vector3.zero;
+                shadowReach = QualitySettings.shadowDistance + 2f;
+            }
+            var box = new Bounds(pos, extent * 2f);
+            visible = GeometryUtility.TestPlanesAABB(planes, box) && !Hidden(eye, pos, extent);
+            if (ray.y >= -.01f) return;
+            var sweep = ShadowVolume(box, ray);
+            casts = sweep.SqrDistance(eye) <= shadowReach * shadowReach &&
+                (visible || (GeometryUtility.TestPlanesAABB(planes, sweep) && !Hidden(eye, sweep.center, sweep.extents)));
+        }
         public static void Building(Vector3 ground, float w, float h, float d) =>
             walls.Add(new Bounds(ground + Vector3.up * (0.5f * h), new Vector3(w - 0.2f, h - 0.1f, d - 0.2f)));
 
@@ -94,11 +138,13 @@ namespace TaxiDriver
         Renderer[] parts;
         ShadowCastingMode[] modes;
         Vector3 center, extent;
-        bool hidden;
+        bool visible = true, casts = true;
+        Pedestrian pedestrian;
 
         public static void Register(GameObject go, bool car)
         {
             var actor = go.AddComponent<StreetActor>();
+            if (!car) actor.pedestrian = go.GetComponent<Pedestrian>();
             actor.parts = go.GetComponentsInChildren<Renderer>(true);
             actor.modes = new ShadowCastingMode[actor.parts.Length];
             for (int i = 0; i < actor.parts.Length; i++) actor.modes[i] = actor.parts[i].shadowCastingMode;
@@ -111,19 +157,20 @@ namespace TaxiDriver
         {
             var camera = App.Instance.Camera;
             var pos = transform.position + center;
-            bool next = camera != null && CityVisibility.Hidden(camera.transform.position, pos, extent);
-            // En cabina el retrovisor tiene otro punto de vista. Nunca quitar
-            // un actor de su alcance basándose solo en la cámara del conductor.
-            if (next && camera.mode == CameraMode.Cockpit && (camera.transform.position - pos).sqrMagnitude < 144f * 144f)
-                next = false;
-            if (next == hidden) return;
-            hidden = next;
+            CityVisibility.Visibility(camera, pos, extent, out bool next, out bool shadow);
+            if (pedestrian && (next || shadow)) pedestrian.ApplyPose();
+            if (visible == next && casts == shadow) return;
+            visible = next;
+            casts = shadow;
             for (int i = 0; i < parts.Length; i++)
             {
                 var r = parts[i];
                 if (!r) continue;
-                if (modes[i] == ShadowCastingMode.Off) r.forceRenderingOff = hidden;
-                else r.shadowCastingMode = hidden ? ShadowCastingMode.ShadowsOnly : modes[i];
+                bool caster = casts && modes[i] != ShadowCastingMode.Off;
+                r.forceRenderingOff = !visible && !caster;
+                if (modes[i] != ShadowCastingMode.Off)
+                    r.shadowCastingMode = !caster ? ShadowCastingMode.Off :
+                        visible ? modes[i] : ShadowCastingMode.ShadowsOnly;
             }
         }
     }

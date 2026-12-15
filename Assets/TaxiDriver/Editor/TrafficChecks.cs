@@ -11,6 +11,7 @@ namespace TaxiDriver.EditorTools
         public static void Run()
         {
             CheckSpawnPose();
+            CheckShadowVolume();
             Check(Mathf.Abs(PlayerInput.Roll(new Vector3(0.01f, 0f, -1f))) < 1f, "teléfono en reposo");
             Check(Mathf.Abs(PlayerInput.Roll(new Vector3(0.5f, -0.8660254f, 0f)) - 30f) < 0.01f, "giro a la derecha");
             Check(Mathf.Abs(PlayerInput.Roll(new Vector3(-4.905f, 0f, -8.4957f)) + 30f) < 0.01f, "giro a la izquierda");
@@ -240,6 +241,23 @@ namespace TaxiDriver.EditorTools
             Check(TrafficRules.CarGap(fwd * 4f, fwd, 4f, fwd, Vector3.zero) <= 0f, "contacto inminente");
             Check(Pedestrian.WalkClearance(fwd, fwd, Vector3.right) == 0f, "jugador sobre el paso");
             Check(float.IsPositiveInfinity(Pedestrian.WalkClearance(fwd + Vector3.right * 4f, fwd, Vector3.right)), "peatón puede reanudar");
+        }
+
+        static void CheckShadowVolume()
+        {
+            var ray = Quaternion.Euler(33f, -35f, 0f) * Vector3.forward;
+            foreach (var extent in new[] { new Vector3(1.05f, 1.15f, 1.05f), new Vector3(3.6f, 1.35f, 3.6f) })
+            {
+                var box = new Bounds(new Vector3(132f, 1.15f, 43f), extent * 2f);
+                var sweep = CityVisibility.ShadowVolume(box, ray);
+                for (int i = 0; i < 8; i++)
+                {
+                    var point = box.center + new Vector3((i & 1) == 0 ? extent.x : -extent.x,
+                        (i & 2) == 0 ? extent.y : -extent.y, (i & 4) == 0 ? extent.z : -extent.z);
+                    Check(sweep.Contains(point), "silueta de actor");
+                    Check(sweep.Contains(point + ray * (Mathf.Max(0, point.y + .02f) / -ray.y)), "sombra en el suelo");
+                }
+            }
         }
 
         static void Check(bool ok, string name)

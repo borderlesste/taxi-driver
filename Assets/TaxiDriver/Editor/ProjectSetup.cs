@@ -37,7 +37,8 @@ namespace TaxiDriver.EditorTools
         }
 
         static bool NeedsSetup() =>
-            !File.Exists(ScenePath) || !File.Exists(Mats + "/BaseLit.mat") || GraphicsSettings.defaultRenderPipeline == null;
+            !File.Exists(ScenePath) || !File.Exists(Mats + "/BaseLit.mat") ||
+            !File.Exists(Settings + "/TaxiDriver_Post.asset") || GraphicsSettings.defaultRenderPipeline == null;
 
         [MenuItem("Taxi-Driver/Configurar proyecto")]
         public static void Run()
@@ -59,20 +60,31 @@ namespace TaxiDriver.EditorTools
             string assetPath = Settings + "/TaxiDriver_URP.asset";
             string rendererPath = Settings + "/TaxiDriver_Renderer.asset";
             var urp = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(assetPath);
+            var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+            if (renderer == null)
+            {
+                renderer = ScriptableObject.CreateInstance<UniversalRendererData>();
+                AssetDatabase.CreateAsset(renderer, rendererPath);
+            }
+            EnsurePostProcessData(renderer);
+            ConfigureGrading(renderer);
             if (urp == null)
             {
-                var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
-                if (renderer == null)
-                {
-                    renderer = ScriptableObject.CreateInstance<UniversalRendererData>();
-                    AssetDatabase.CreateAsset(renderer, rendererPath);
-                }
-                EnsurePostProcessData(renderer);
                 urp = UniversalRenderPipelineAsset.Create(renderer);
                 urp.name = "TaxiDriver_URP";
                 AssetDatabase.CreateAsset(urp, assetPath);
             }
             urp.supportsHDR = true;
+            urp.colorGradingMode = ColorGradingMode.HighDynamicRange;
+            urp.colorGradingLutSize = 48;
+            // El sol es la única luz de la escena. Los faros y señales son emisivos.
+            var settings = new SerializedObject(urp);
+            var additional = settings.FindProperty("m_AdditionalLightsRenderingMode");
+            if (additional != null)
+            {
+                additional.intValue = (int)LightRenderingMode.Disabled;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+            }
             urp.useSRPBatcher = true;
             urp.supportsCameraDepthTexture = false;
             urp.supportsCameraOpaqueTexture = false;
@@ -90,6 +102,25 @@ namespace TaxiDriver.EditorTools
             }
             QualitySettings.SetQualityLevel(current, false);
             return urp;
+        }
+
+        // Trabajar sobre una copia. No modificar los recursos compartidos de URP.
+        static void ConfigureGrading(UniversalRendererData renderer)
+        {
+            const string path = Settings + "/TaxiDriver_Post.asset";
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(Root + "/Shaders/StreetGrading.shader");
+            if (shader == null || ShaderUtil.ShaderHasError(shader) || renderer.postProcessData == null)
+                throw new System.InvalidOperationException("No se pudo configurar el color de la ciudad.");
+            var post = AssetDatabase.LoadAssetAtPath<PostProcessData>(path);
+            if (post == null)
+            {
+                post = Object.Instantiate(renderer.postProcessData);
+                AssetDatabase.CreateAsset(post, path);
+            }
+            post.shaders.lutBuilderHdrPS = shader;
+            renderer.postProcessData = post;
+            EditorUtility.SetDirty(post);
+            EditorUtility.SetDirty(renderer);
         }
 
         /// <summary>El posprocesado necesita PostProcessData en el renderer. Se busca el del paquete URP.</summary>
@@ -207,6 +238,7 @@ namespace TaxiDriver.EditorTools
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.optimizedFramePacing = true;
+            PlayerSettings.vulkanEnablePreTransform = true;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;

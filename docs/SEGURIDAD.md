@@ -57,6 +57,10 @@ La [ejecución 20](https://github.com/borderlesste/taxi-driver/actions/runs/4942
 - El correo sigue siendo opcional mediante el modo invitado. La validación de formato no comprueba la titularidad. Alguien con acceso al almacenamiento de la app puede leer o modificar progreso, certificados y preferencias. Cerrar sesión conserva el historial común del dispositivo.
 - No hay recuperación garantizada de una partida ilegible. La aplicación puede volver a guardar los valores iniciales en la siguiente pausa. La revisión no ejecutó migraciones, cambios de permisos remotos, revocaciones ni rotación de claves.
 
+### Alcance de la revisión de trayectos
+
+Se revisaron las adiciones entre `5474cdb` y `c3034eb`. Los identificadores que muestra `TripTracker` corresponden a índices temporales de personajes simulados. El cálculo de destinos ocurre en memoria, dentro del juego. No se persisten los movimientos ni se consulta la ubicación del teléfono. El registro de prueba visual se obtuvo fuera del APK, en un simulador local. La búsqueda dirigida en las líneas añadidas no encontró indicios de nuevas credenciales, almacenamiento, llamadas de red o acceso a código nativo. No cambiaron los paquetes, la firma ni los permisos definidos por el proyecto. La revisión de este cambio no detectó un riesgo nuevo que necesitase corregirse. Siguen pendientes las limitaciones de privacidad y recuperación descritas arriba.
+
 ## 5. Antes de publicar
 
 1. Mantener al día el Editor. [Unity publicó correcciones de Brotli y eMudhra en 6000.3.27f2 para la rama 6.3](https://discussions.unity.com/t/unity-protection-addressing-the-emudra-and-brotli-security-vulnerabilities/1740774). No se encontró uso directo de Brotli o HttpClient en los scripts. Revisar también OpenJDK, paquetes resueltos, acciones de terceros y permisos del manifiesto final.

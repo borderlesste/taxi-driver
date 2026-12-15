@@ -4,12 +4,15 @@ La reconstrucción parte de [61ff5ca](https://github.com/borderlesste/taxi-drive
 
 ## Qué probar
 
+En conducción libre toca un vecino o un auto, o usa **Seguir** bajo el minimapa. Sigue el punto azul hacia una vivienda, un café, una farmacia, un mercado, unas oficinas, un colegio o una panadería. Los vehículos señalizan, se apartan del carril y aparcan. Los peatones se detienen en el portal. Tras una pausa cambian de destino. No hace falta mantenerlos dentro de la cámara. El marcador indica la dirección en el borde del minimapa cuando salen de su alcance.
+
 En Inicio, selecciona auto automático o manual y abre **Garaje 3D**. Desliza en horizontal o vertical para examinar el Marea GT, alterna con el Car Concept y toca **Conducir**. También se puede entrar directamente por **Conducción libre**. El automático permite probar la salida al ralentí, la distancia de frenado y el cambio de dirección. El manual permite practicar el embrague. El recorrido libre parte de la avenida y admite hasta 20 vehículos de tráfico, además de peatones. Muestra avisos y tiempo transcurrido sin asignar notas. La tarjeta amarilla sigue abriendo el curso puntuado.
 
 | Área | Comportamiento que se puede observar |
 | --- | --- |
 | Conducción | Las ruedas delanteras giran con ángulos distintos en curva. La dirección se limita con la velocidad. La frenada reparte la carga entre ejes y modula la presión según el deslizamiento. El selector impide invertir la marcha mientras el coche sigue rodando en sentido contrario. |
 | Tráfico | El cálculo de parada tiene en cuenta el parachoques. La velocidad de aproximación depende de la distancia y del movimiento del coche de delante. Los peatones comprueban el tiempo disponible para cruzar con semáforo. |
+| Destinos | Hay 50 direcciones en 25 manzanas. Los peatones utilizan las aceras y los pasos de cebra. Si un desvío es necesario, el conductor conserva su reserva. El jugador puede obstaculizar un acceso o una salida con su vehículo. |
 | Ciudad | Asfalto con relieve, huellas de rodadura, desagües, aceras, arbolado y fachadas con más profundidad. La luz y la niebla separan los planos a distancia. Las guías del circuito están cerca del suelo. |
 | Cámaras | La posición de la cabina sigue la columna del volante del modelo. La mirada anticipa los giros a partir de la rotación del chasis. El botón de vista trasera funciona mientras se mantiene pulsado. |
 | Sonido | El motor de cuatro tiempos sigue las revoluciones y la carga. Hay capas separadas para rodadura, viento y pérdida de adherencia. |
@@ -121,3 +124,39 @@ Hubo 3 y 2 intervalos superiores a 50,5 ms, respectivamente. Los máximos fueron
 El [informe de seguridad](SEGURIDAD.md) explica las pruebas de persistencia y los límites de la revisión. El chequeo de paquetes NuGet se limita al proyecto auxiliar de C#. GitHub también advirtió del cambio de entorno Node.js de algunas acciones. Conviene revisar sus versiones antes de la próxima actualización del flujo.
 
 Para el diagnóstico se consultaron las guías locales de Unity CLI (`SKILL.md`, `references/build-run-test.md`, `references/auth-license-cloud.md`), iluminación de escena (`light-scene/SKILL.md`, `references/diagnose.md`) y pruebas de Android (`android-emulator-qa/SKILL.md` y `android-performance/SKILL.md`).
+
+## Itinerarios y rendimiento en el Galaxy S9+
+
+La [compilación 21](https://github.com/borderlesste/taxi-driver/actions/runs/49516823069) incorpora los cambios de [1c1fa4b](https://github.com/borderlesste/taxi-driver/commit/1c1fa4b53ba8b0ef7f22cd7b60c787950c41e568). El tráfico deja de volver obligatoriamente a la avenida. Cada objetivo tiene una calle de llegada, una plaza a la derecha, una acera y una puerta situada en la fachada. Las distancias se calculan al inicializar el plano. Las reservas de estacionamiento y de acceso peatonal se gestionan por separado. Los recorridos siguen activos aunque el edificio o el vehículo estén fuera de cámara.
+
+### Comprobaciones de movilidad
+
+- `JourneyChecks` recorre los 120 tramos orientados hacia cada una de las 50 direcciones y las 2.450 combinaciones de dos direcciones distintas a pie. Verifica continuidad, disminución de la distancia en tramos, destino final, aceras y cruces señalizados. Se ejecuta desde `TrafficChecks` en Unity.
+- El ensayo local adicional ejecutó diez sesiones de 600 segundos, cinco a 50 Hz y cinco a 30 Hz. Con 20 coches, 22 peatones y el jugador detenido, se registraron 930 estacionamientos y 635 llegadas a pie. Cada coche llegó al menos tres veces por sesión y cada peatón al menos dos. La mayor espera de un coche sin estacionar fue de 78 segundos. No se detectaron solapamientos de las cajas de los coches ni contactos con los peatones según las aproximaciones geométricas del ensayo.
+- El ensayo reutiliza los métodos de decisión y movimiento con sustitutos de vectores, reloj y cuerpos cinemáticos. Los ocho coches adicionales tienen posiciones de prueba, la profundidad de los portales es aproximada y no intervienen el motor de colisiones de Unity ni los sensores físicos. El registro local `recorridos.html` muestra la primera sesión a intervalos de medio segundo. La simulación no garantiza que el tráfico avance ante un bloqueo permanente del jugador.
+- En el teléfono, el panel mostró al peatón 1 en las oficinas. El auto 7 estacionó junto al colegio, se dirigió a la farmacia, volvió a estacionar y después salió hacia casa. El seguimiento se hizo con el panel y el minimapa. Durante una prueba con inclinación el coche del jugador se desvió hacia la acera al arrancar.
+
+### Trabajo de dibujo y controles
+
+Se agruparon el mobiliario urbano y las copas de los árboles por sectores, conservando las mallas y materiales. La cámara principal deja de dibujar la ciudad bajo los menús opacos. Los actores completamente tapados por un edificio conservan su simulación y sus sombras. La versión [c3034eb](https://github.com/borderlesste/taxi-driver/commit/c3034eba3e8d68073c27443f96a5d40d208eb868) protege además el alcance del retrovisor, comparte los semáforos opuestos de cada eje, evita dibujar suelo cubierto y ordena las superficies opacas por profundidad. La calibración espera al modo horizontal y filtra el ruido cerca del punto neutro. La meta son 60 FPS en todos los perfiles.
+
+En el SM-G965U se repitió la lectura de `SurfaceFlinger` con el Marea GT automático parado al inicio de conducción libre. La pantalla estaba configurada a 2220 × 1080 en horizontal y la calidad en Media. Se conservan la escala de URP de 0,85, MSAA 2×, FXAA, sombras suaves a 80 m y los efectos de color y luz. Las temperaturas corresponden al sensor de batería. Las muestras difieren en estado térmico y actividad del tráfico, de modo que no aíslan el efecto de cada cambio.
+
+| Versión | Batería al inicio y al final | Inicio | Exterior | Cabina |
+| --- | --- | ---: | ---: | ---: |
+| 20, repetición | 33,1 a 35,6 °C | 43,8 FPS | 44,8 FPS | 45,9 FPS |
+| 21 | 38,9 a 39,2 °C | 59,9 FPS | 33,0 FPS | 32,1 FPS |
+| 22 | 39,9 a 40,0 °C | 60,0 FPS | 33,0 FPS | 33,2 FPS |
+
+En la 22, durante 8,61 segundos con el automático en marcha se contaron 284 intervalos de presentación. La media fue de 33,0 FPS y el percentil 95 de 49,98 ms. El coche avanzó recto a 8 km/h. Se comprobó el rechazo de P en movimiento y su aceptación con el vehículo detenido. El seguimiento mostró que el peatón 9 llegó al colegio y después a las oficinas, incluso cuando quedó detrás del jugador.
+
+En otra sesión con cambio manual se midieron 601 intervalos durante 11,73 segundos. El promedio fue de 51,2 FPS y el percentil 95 de 33,33 ms. La lectura puntual de la GPU fue de 710 MHz frente a los 414 MHz vistos en la prueba del automático. Cambiaron la escena y las condiciones térmicas de Android. La temperatura de batería terminó en 40,2 °C. No se acreditaron 60 FPS sostenidos en conducción ni una mejora frente a la versión 20 en condiciones térmicas idénticas.
+
+### Paquetes 0.1.22
+
+La [ejecución 22](https://github.com/borderlesste/taxi-driver/actions/runs/49521514779) completó las pruebas de Unity, la comprobación de C# y la compilación de ambos paquetes. El APK ARM64 de publicación se instaló por actualización y se confirmó el código 22. Se verificaron los certificados de ambos archivos frente a la versión anterior. Java confirmó la firma del AAB y avisó de que no pudo establecer una cadena de confianza PKIX. Se conservaron los permisos de la versión 20. Los registros filtrados del proceso no mostraron excepciones de Unity ni de AndroidRuntime durante las pruebas.
+
+| Archivo | Bytes | SHA-256 |
+| --- | ---: | --- |
+| TaxiDriver.apk | 48 789 234 | `dd3568a4384d01a9517d3ec4c1302b6c48a56f0a89db9231c56fa2dc7d88e0b4` |
+| TaxiDriver.aab | 48 704 080 | `4b00f5f34d7e78e9527d0a09e7441da2929ad9667413f5da3e98227fb8102305` |

@@ -8,6 +8,7 @@ El proyecto usa **Unity 6.3 LTS** (6000.3.27f2) con URP. La ciudad, la simulaci�
 
 - En **Inicio**, elige automático o manual y abre **Garaje 3D**. Desliza para girar la cámara. El **Marea GT** naranja tiene propulsión trasera. El **Car Concept** amarillo conserva la tracción delantera. La carrocería se guarda sin cambiar el progreso por transmisión.
 - Toca **Conducir** en el garaje o **Conducción libre** en Inicio. Sales a la avenida con hasta 20 coches, cruces regulados y peatones. Las advertencias te ayudan a practicar sin cambiar las notas, las estrellas ni los desbloqueos del curso.
+- En conducción libre, toca un auto o peatón en la calle, o abre **Seguir** bajo el minimapa y elige **Auto** o **Peatón**. El punto azul identifica a la persona o el vehículo. El verde marca el destino cuando queda dentro del mapa. Al llegar, el panel muestra **Estacionado** o **Llegó**. Puedes esperar su siguiente viaje o tocar **Soltar**. La dirección y los pedales siguen bajo tu control.
 - Toca **Arrancar**. En automático, selecciona **D** y usa el freno para contener el avance al ralentí. En manual y moto, mantén el embrague, sube a primera y suéltalo mientras das gas. Desliza el dedo hacia arriba sobre el acelerador o el freno para aumentar la presión.
 - El botón de cámara alterna entre la vista exterior, la cabina y el capó. La cabina del GT incluye un retrovisor y un cuadro de instrumentos. Mantén la flecha hacia abajo para mirar atrás desde cualquier vista. En pausa puedes reiniciar o volver al inicio.
 - Para seguir el curso puntuado, toca la tarjeta amarilla de la siguiente lección.
@@ -39,7 +40,7 @@ El proyecto usa **Unity 6.3 LTS** (6000.3.27f2) con URP. La ciudad, la simulaci�
 
 El [flujo activo](.github/workflows/android.yml) se ejecuta desde [Actions](https://github.com/borderlesste/taxi-driver/actions/workflows/android.yml) manualmente o al subir cambios a `main` en los directorios definidos por el flujo. El archivo de `docs/ci` es una referencia histórica.
 
-El trabajo `compile-check` verifica el código C# con NuGet. El trabajo `build` ejecuta las comprobaciones de dinámica, modelo 3D, tráfico y guardado en Unity con `-tdChecks`. A continuación genera el APK y el AAB para Android ARM64 con IL2CPP. Descarga el artefacto de la ejecución correspondiente. Para instalar en el teléfono usa el APK. El AAB se reserva para distribución.
+El trabajo `compile-check` verifica el código C# con NuGet. El trabajo `build` ejecuta las comprobaciones de dinámica, modelo 3D, tráfico y guardado en Unity con `-tdChecks`. La prueba de tráfico incluye 6.000 rutas en coche y 2.450 a pie. A continuación genera el APK y el AAB para Android ARM64 con IL2CPP. Descarga el artefacto de la ejecución correspondiente. Para instalar en el teléfono usa el APK. El AAB se reserva para distribución.
 
 La compilación usa los secretos de licencia de Unity y las cuatro variables de firma enumeradas en la cabecera del flujo. Consulta la [guía de activación de GameCI](https://game.ci/docs/github/activation). Si faltan todos los datos de firma se genera una compilación de prueba. Si la configuración está incompleta el flujo se detiene. Para conservar una partida al actualizar hacen falta el mismo identificador y certificado de firma.
 

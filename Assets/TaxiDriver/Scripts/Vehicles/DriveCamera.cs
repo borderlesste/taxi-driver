@@ -12,7 +12,7 @@ namespace TaxiDriver
         public VehicleController vehicle;
         public CameraMode mode = CameraMode.Orbit;
         Vector3 vel;
-        float orbitAngle;
+        bool covered;
         bool lookBack;
         public bool LookingBack => lookBack;
         float gazeYaw;
@@ -243,16 +243,18 @@ namespace TaxiDriver
 
         void LateUpdate()
         {
-            if (studio != null) { StudioShot(); return; }
-            if (mode == CameraMode.Orbit || target == null)
+            // Las pantallas en vertical son opacas y su portada se captura con
+            // otra cámara una sola vez. Mantener únicamente el pase de UI aquí.
+            bool menu = studio == null && (mode == CameraMode.Orbit || target == null);
+            if (menu != covered)
             {
-                orbitAngle += Time.deltaTime * 4f;
-                var c = new Vector3(CityLayout.Pitch * 2.6f, 0, CityLayout.Pitch * 2.4f);
-                var p = c + Quaternion.Euler(0, orbitAngle, 0) * new Vector3(0, 70f, -210f);
-                transform.SetPositionAndRotation(p, Quaternion.LookRotation(c + Vector3.up * 8f - p));
-                cam.fieldOfView = 50f;
-                return;
+                covered = menu;
+                cam.cullingMask = menu ? 0 : ~0;
+                cam.clearFlags = menu ? CameraClearFlags.SolidColor : CameraClearFlags.Skybox;
+                PostFX.SetupCamera(cam, (GraphicsQuality)App.Settings.graphics, menu);
             }
+            if (menu) return;
+            if (studio != null) { StudioShot(); return; }
             // Anticipar la curva a partir de la rotación real del chasis. El volante
             // por sí solo no desplaza la mirada con el coche estacionado.
             var rate = vehicle.body.angularVelocity.y * Mathf.Rad2Deg;

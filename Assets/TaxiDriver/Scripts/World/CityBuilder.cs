@@ -15,9 +15,11 @@ namespace TaxiDriver
         public readonly List<TrafficLightHead> lightHeads = new List<TrafficLightHead>();
 
         readonly Dictionary<Material, MeshBuilder> batches = new Dictionary<Material, MeshBuilder>();
+        readonly Dictionary<(Material, int, int), MeshBuilder> grove = new();
         System.Random rnd;
         Material asphalt, sidewalk, grass, lot, marking, markingYellow, roof, houseRoof, curb;
-        Material iron, gutter, wheelPath;
+        Material iron, gutter, wheelPath, shopSigns, entryGlass, trim;
+        Address northFront, southFront;
         Material[] facades, stores, houseWalls;
         GraphicsQuality quality;
 
@@ -69,6 +71,10 @@ namespace TaxiDriver
             for (int i = 0; i < 4; i++) stores[i] = MaterialFactory.Lit(Color.white, 0.5f, 0f, ProceduralTextures.Storefront(i));
             houseWalls = new[] { MaterialFactory.Lit(new Color(0.93f, 0.9f, 0.82f), 0.15f), MaterialFactory.Lit(new Color(0.82f, 0.86f, 0.9f), 0.15f), MaterialFactory.Lit(new Color(0.95f, 0.85f, 0.7f), 0.15f), MaterialFactory.Lit(new Color(0.8f, 0.9f, 0.82f), 0.15f) };
 
+            shopSigns = ShopSigns.Create();
+            entryGlass = MaterialFactory.Lit(new Color(0.08f, 0.16f, 0.21f), 0.9f, 0.34f);
+            trim = MaterialFactory.Lit(new Color(0.74f, 0.62f, 0.42f), 0.55f, 0.62f);
+            CityVisibility.Clear();
             BuildGround();
             BuildRoads();
             BuildBlocks();
@@ -80,11 +86,18 @@ namespace TaxiDriver
             BuildStreetProps();
             FlushBatches();
 
-            if (quality != GraphicsQuality.High) StaticBatchingUtility.Combine(propsRoot.gameObject);
+            CityVisibility.BatchStreetFurniture(propsRoot, staticRoot);
         }
 
         void FlushBatches()
         {
+            foreach (var pair in grove)
+            {
+                var mesh = pair.Value.Build("Arbolado", false);
+                mesh.UploadMeshData(true);
+                MeshBuilder.MakeObject(mesh.name, mesh, pair.Key.Item1, staticRoot).isStatic = true;
+            }
+            grove.Clear();
             foreach (var kv in batches)
             {
                 if (kv.Value.Empty) continue;
@@ -255,6 +268,8 @@ namespace TaxiDriver
                     var zone = CityLayout.ZoneAt(center);
                     if (Mathf.Abs(center.z - CityLayout.AvenueRow * P) < P * 0.6f && zone != Zone.Residential) zone = Zone.Avenue;
                     if (nearRb) inner = Shrink(inner, CityLayout.NodePos(rb), 14f);
+                    northFront = CityTrips.Front(i, j, true);
+                    southFront = CityTrips.Front(i, j, false);
                     switch (zone)
                     {
                         case Zone.Residential: BuildHouses(inner); break;
@@ -328,7 +343,13 @@ namespace TaxiDriver
         {
             float w = R(8f, 10.5f), d = R(7.5f, 9f), h = R(5.5f, 7f);
             var rot = Quaternion.Euler(0, yaw, 0);
+            if (yaw == 0f && Mathf.Abs(p.x - southFront.walk.x) < 0.1f)
+                Entrance(southFront, p.z - d * 0.5f, Vector3.back);
+            if (yaw == 180f && Mathf.Abs(p.x - northFront.walk.x) < 0.1f)
+                Entrance(northFront, p.z + d * 0.5f, Vector3.forward);
             var wall = houseWalls[rnd.Next(houseWalls.Length)];
+            bool sideWall = Mathf.Abs(yaw) == 90f;
+            CityVisibility.Building(p, sideWall ? d : w, h, sideWall ? w : d);
             // paredes (caja orientada: construimos en local y rotamos los vértices)
             var walls = new MeshBuilder();
             walls.Box(Vector3.zero, new Vector3(w, h, d), new Vector2(3f, 3f), false);
@@ -386,6 +407,7 @@ namespace TaxiDriver
                     float w = cw - R(1f, 3f), d = cd - R(1f, 3f);
                     float h = Mathf.Round(R(minH, maxH) / 3.2f) * 3.2f;
                     var c = new Vector3(a.xMin + cw * (ix + 0.5f), SidewalkH, a.yMin + cd * (iz + 0.5f));
+                    CityVisibility.Building(c, w, h, d);
                     int style = rnd.Next(5);
                     var fac = facades[style];
                     Vector2 tile = style == 2 ? new Vector2(24f, 25.6f) : style == 3 || style == 4 ? new Vector2(style == 3 ? 18f : 15f, 3.2f * (style == 3 ? 6 : 5)) : new Vector2(12f, 12.8f);
@@ -393,6 +415,10 @@ namespace TaxiDriver
                     float gh = 4f;
                     B(stores[rnd.Next(4)]).Box(c, new Vector3(w + 0.3f, gh, d + 0.3f), new Vector2(8f, 4f), false);
                     B(fac).Box(c + Vector3.up * gh, new Vector3(w, h - gh, d), tile, false);
+                    if (iz == 0 && Mathf.Abs(c.x - southFront.walk.x) < cw * 0.5f)
+                        Entrance(southFront, c.z - (d + 0.3f) * 0.5f, Vector3.back);
+                    if (iz == nz - 1 && Mathf.Abs(c.x - northFront.walk.x) < cw * 0.5f)
+                        Entrance(northFront, c.z + (d + 0.3f) * 0.5f, Vector3.forward);
                     // Marquesina sobre escaparates y forjados con relieve, solo en las caras de calle.
                     if (quality != GraphicsQuality.Low)
                     {
@@ -419,6 +445,39 @@ namespace TaxiDriver
                         B(roof).Box(c + Vector3.up * (h + 0.6f), new Vector3(w * 0.35f, 3f, d * 0.35f), new Vector2(4, 4));
                     AddCollider(c + Vector3.up * (h / 2), new Vector3(w + 0.3f, h, d + 0.3f));
                 }
+        }
+
+        void Entrance(Address place, float facade, Vector3 outward)
+        {
+            var wall = new Vector3(place.walk.x, SidewalkH, facade);
+            place.Door = wall + outward * 0.58f + Vector3.up * 0.04f;
+            bool home = place.kind == PlaceKind.Home;
+            float width = home ? 1.14f : 2.28f;
+            float path = Mathf.Abs(wall.z - place.walk.z);
+            B(curb).Box(wall + outward * (0.5f * path), new Vector3(width + 0.4f, 0.049f, path), Vector2.one);
+            B(iron).Box(wall + outward * 0.08f, new Vector3(width, 2.45f, 0.16f), Vector2.one);
+            B(entryGlass).Box(wall + outward * 0.17f + Vector3.up * 0.16f,
+                new Vector3(width - 0.18f, 2.17f, 0.06f), Vector2.one);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var knob = wall + outward * 0.225f + Vector3.right * (home ? 0.32f : side * 0.16f);
+                if (!home || side > 0)
+                    B(trim).Box(knob + Vector3.up * 0.84f, new Vector3(0.048f, 0.55f, 0.075f), Vector2.one);
+                // Delimitar una sola plaza frente a este portal sin invadir el paso.
+                Stripe(place.bay + Vector3.right * (3.45f * side), outward, 1.62f, 0.09f, marking);
+            }
+            if (home)
+            {
+                B(houseRoof).Box(wall + outward * 0.55f + Vector3.up * 2.48f, new Vector3(1.85f, 0.14f, 1.2f), Vector2.one, true, true);
+                B(trim).Box(wall + outward * 0.13f + Vector3.up * 2.26f, new Vector3(1.12f, 0.06f, 0.16f), Vector2.one);
+            }
+            else
+            {
+                B(iron).Box(wall + outward * 0.18f, new Vector3(0.055f, 2.4f, 0.08f), Vector2.one);
+                var sign = wall + Vector3.up * 3.04f + outward * 0.49f;
+                B(iron).Box(sign - outward * 0.25f, new Vector3(5.04f, 0.89f, 0.5f), Vector2.one, true, true, false);
+                ShopSigns.Add(B(shopSigns), place, sign + outward * 0.015f, outward);
+            }
         }
 
         // ---------- rotonda ----------
@@ -667,6 +726,14 @@ namespace TaxiDriver
 
         void Tree(Vector3 p, float scale)
         {
+            // Dividir las copas por sector permite descartar las que quedan
+            // fuera de cámara sin simplificar ni una rama del modelo original.
+            MeshBuilder Sector(Material material)
+            {
+                var key = (material, Mathf.FloorToInt((p.x + 22) / 144f), Mathf.FloorToInt((p.z + 22) / 144f));
+                if (!grove.TryGetValue(key, out var mesh)) grove[key] = mesh = new MeshBuilder();
+                return mesh;
+            }
             if (trunk == null)
             {
                 trunk = MaterialFactory.Lit(new Color(0.3f, 0.22f, 0.15f), 0.1f);
@@ -680,12 +747,12 @@ namespace TaxiDriver
             root.position = p;
             root.localScale = Vector3.one * scale;
             root.rotation = Quaternion.Euler(0, R(0, 360), 0);
-            B(trunk).Cylinder(p, 0.14f * scale, 3.7f * scale, 7, 1);
+            Sector(trunk).Cylinder(p, 0.14f * scale, 3.7f * scale, 7, 1);
             int palette = rnd.Next(leaves.Length);
             int seed = Mathf.RoundToInt(p.x * 47f + p.z * 31f);
             bool low = quality == GraphicsQuality.Low;
             int branches = low ? 3 : 5;
-            B(leaves[palette]).LeafCluster(root.TransformPoint(0, 4.5f, 0), new Vector3(1.48f, 1.62f, 1.49f) * scale, seed, low ? 6 : 9);
+            Sector(leaves[palette]).LeafCluster(root.TransformPoint(0, 4.5f, 0), new Vector3(1.48f, 1.62f, 1.49f) * scale, seed, low ? 6 : 9);
             for (int k = 0; k < branches; k++)
             {
                 float h = 3.4f + 0.9f * Compat.Hash01(seed, k, 7);
@@ -693,8 +760,8 @@ namespace TaxiDriver
                 var center = p + (Vector3.up * h + dir * 1.03f) * scale;
                 var limb = new MeshBuilder();
                 limb.Cylinder(Vector3.zero, 0.065f * scale, 1.65f * scale, 5, 1f);
-                B(trunk).Append(limb, p + Vector3.up * ((h - 1.55f) * scale), Quaternion.FromToRotation(Vector3.up, dir + Vector3.up * 1.55f));
-                B(leaves[(palette + k % 2) % leaves.Length]).LeafCluster(center, new Vector3(1.13f, 1.22f, 1.08f) * scale, seed + k, low ? 5 : 7);
+                Sector(trunk).Append(limb, p + Vector3.up * ((h - 1.55f) * scale), Quaternion.FromToRotation(Vector3.up, dir + Vector3.up * 1.55f));
+                Sector(leaves[(palette + k % 2) % leaves.Length]).LeafCluster(center, new Vector3(1.13f, 1.22f, 1.08f) * scale, seed + k, low ? 5 : 7);
             }
             var col = root.gameObject.AddComponent<CapsuleCollider>();
             col.radius = 0.2f; col.height = 3f; col.center = new Vector3(0, 1.5f, 0);

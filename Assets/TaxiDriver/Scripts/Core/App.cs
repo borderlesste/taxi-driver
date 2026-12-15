@@ -165,7 +165,7 @@ namespace TaxiDriver
         {
             var q = (GraphicsQuality)Settings.graphics;
             EnvironmentSetup.Apply(q);
-            if (Camera != null) PostFX.SetupCamera(Camera.cam, q);
+            if (Camera != null) PostFX.SetupCamera(Camera.cam, q, Camera.mode == CameraMode.Orbit && UI.Current is not GarageScreen);
         }
 
         void Update()

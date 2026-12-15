@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace TaxiDriver
 {
-    /// <summary>Peatón que cruza por un paso de cebra de un acceso a un cruce, espera en la acera y vuelve a cruzar.</summary>
+    /// <summary>Vecino con itinerario, paradas en portales y prioridad en pasos de cebra.</summary>
     public class Pedestrian : MonoBehaviour
     {
         public static readonly List<Pedestrian> All = new List<Pedestrian>();
@@ -13,9 +13,19 @@ namespace TaxiDriver
         public Vector3 CrosswalkCenter { get; private set; }
         public float RoadHalf { get; private set; }
 
-        Vector3 a, b;
+        public Address Destination { get; private set; }
+        public bool AtDoor { get; private set; }
+        public int Visits { get; private set; }
+        readonly List<CityTrips.Step> route = new List<CityTrips.Step>(24);
+        int index, resident;
+        Address previous, home;
+        static bool Occupied(Address place)
+        {
+            foreach (var p in All) if (p.Destination == place) return true;
+            return false;
+        }
+        Vector3 target;
         float wait, walkSpeed, speed, height;
-        bool toB = true;
         Transform armL, armR, body;
         Leg legL, legR;
         Rigidbody rb;
@@ -25,21 +35,46 @@ namespace TaxiDriver
 
         public static Pedestrian Spawn(Transform parent, Vector2Int node, Vector3 approachDir, int seed)
         {
+            var right = CityLayout.Right(approachDir);
+            int end = CityTrips.Corner(node, right - approachDir);
+            if (end < 0) { right = -right; end = CityTrips.Corner(node, right - approachDir); }
+            float half = CityLayout.HalfAlong(node, right);
+            var center = CityLayout.NodePos(node) - approachDir * (CityLayout.HalfAlong(node, approachDir) + CityTrips.WalkInset);
+            var start = center - right * (half + CityTrips.WalkInset) + Vector3.up * 0.15f;
+            var p = Create(parent, seed, start, right);
+            p.Destination = CityTrips.Choose(seed, 0, null, null, end, taken: Occupied);
+            p.route.Add(new CityTrips.Step(CityTrips.Point(end), node, approachDir));
+            CityTrips.Walk(end, p.Destination, p.route);
+            // Si el itinerario exige desandar el primer cruce, salir de la otra acera.
+            if ((p.route[1].point - start).sqrMagnitude < 0.01f)
+            {
+                p.route.RemoveAt(0);
+                p.rb.position = CityTrips.Point(end);
+                p.rb.rotation = Quaternion.LookRotation(-right);
+            }
+            p.BeginStep();
+            return p;
+        }
+
+        public static Pedestrian FromHome(Transform parent, int seed, Address home)
+        {
+            var p = Create(parent, seed, home.Door, home.walk - home.Door);
+            p.home = p.Destination = home;
+            p.Depart();
+            return p;
+        }
+
+        static Pedestrian Create(Transform parent, int seed, Vector3 start, Vector3 forward)
+        {
             var go = new GameObject("Peatón");
             go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(start, Quaternion.LookRotation(forward));
             var p = go.AddComponent<Pedestrian>();
-            p.node = node; p.approachDir = approachDir;
-            float roadHalf = Mathf.Abs(approachDir.x) > 0.5f ? CityLayout.RowHalf(node.y) : CityLayout.ColHalf(node.x);
-            p.RoadHalf = roadHalf;
-            var c = CityLayout.NodePos(node) - approachDir * (CityLayout.HalfAlong(node, approachDir) + 2f);
-            p.CrosswalkCenter = c;
-            var right = CityLayout.Right(approachDir);
-            p.a = c - right * (roadHalf + 1.6f) + Vector3.up * 0.15f;
-            p.b = c + right * (roadHalf + 1.6f) + Vector3.up * 0.15f;
-            go.transform.SetPositionAndRotation(p.a, Quaternion.LookRotation(right));
+            p.resident = seed;
             var rnd = new System.Random(seed);
             p.wait = 2f + (float)rnd.NextDouble() * 6f;
             p.BuildVisual(rnd);
+            StreetActor.Register(go, false);
             p.walkSpeed = 1.4f + (float)rnd.NextDouble() * 0.25f;
             p.Pose(0f);
             var col = go.AddComponent<CapsuleCollider>();
@@ -48,6 +83,33 @@ namespace TaxiDriver
             p.rb.isKinematic = true;
             p.rb.interpolation = RigidbodyInterpolation.Interpolate;
             return p;
+        }
+
+        void Depart()
+        {
+            var origin = Destination;
+            Destination = CityTrips.Choose(resident, Visits, origin, previous, home: home, taken: Occupied);
+            previous = origin;
+            AtDoor = false;
+            route.Clear();
+            index = 0;
+            int corner = CityTrips.StartWalk(origin, Destination);
+            route.Add(new CityTrips.Step(origin.walk));
+            route.Add(new CityTrips.Step(CityTrips.Point(corner)));
+            CityTrips.Walk(corner, Destination, route);
+            BeginStep();
+        }
+
+        void BeginStep()
+        {
+            var step = route[index];
+            target = step.point;
+            Crossing = false;
+            if (!step.Cross) return;
+            node = step.node;
+            approachDir = step.approach;
+            RoadHalf = CityLayout.HalfAlong(node, CityLayout.Right(approachDir));
+            CrosswalkCenter = CityLayout.NodePos(node) - approachDir * (CityLayout.HalfAlong(node, approachDir) + CityTrips.WalkInset);
         }
 
         void BuildVisual(System.Random rnd)
@@ -98,11 +160,11 @@ namespace TaxiDriver
             if (CityLayout.Control(node) == NodeControl.TrafficLight)
             {
                 float t = TrafficRules.Phase(node, approachDir, Time.time - TrafficRules.TimeOffset);
-                if (!TrafficRules.CanCrossAt(t, Vector3.Distance(a, b) / walkSpeed + 0.3f)) return false;
+                if (!TrafficRules.CanCrossAt(t, (2f * RoadHalf + CityTrips.WalkInset + 1.2f) / walkSpeed + 0.3f)) return false;
             }
             foreach (var car in TrafficCar.All)
             {
-                if (car.EnteringCrosswalk(this) || TooClose(car.transform.position, car.transform.forward * car.Speed)) return false;
+                if (car.EnteringCrosswalk(this) || TooClose(car.Position, car.Heading * car.Speed)) return false;
             }
             return TrafficCar.PlayerVehicle == null || !TooClose(TrafficCar.PlayerVehicle.position, TrafficCar.PlayerVelocity);
         }
@@ -135,26 +197,36 @@ namespace TaxiDriver
         void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
-            var target = toB ? b : a;
+            if (wait > 0f) { wait -= dt; return; }
+            if (AtDoor) Depart();
             var p = rb.position;
             var d = target - p; d.y = 0;
-            if (!Crossing)
-            {
-                wait -= dt;
-                if (wait < 1f) rb.MoveRotation(Quaternion.RotateTowards(rb.rotation, Quaternion.LookRotation(d), 240f * dt));
-                if (wait > 0f) return;
-                Crossing = ClearToCross();
-                if (!Crossing) wait = 0.2f;
-                return;
-            }
             float remaining = d.magnitude;
             if (remaining < 0.01f)
             {
-                Crossing = false; toB = !toB; wait = 4f + Random.value * 8f;
-                speed = 0f;
+                Crossing = false;
                 rb.MovePosition(target);
+                if (++index < route.Count)
+                {
+                    BeginStep();
+                    if (!route[index].Cross) return;
+                    wait = 0.35f;
+                }
+                else
+                {
+                    AtDoor = true;
+                    Visits++;
+                    wait = Destination.Stay + resident % 5;
+                }
+                speed = 0f;
                 Pose(0f);
                 return;
+            }
+            rb.MoveRotation(Quaternion.RotateTowards(rb.rotation, Quaternion.LookRotation(d), 270f * dt));
+            if (route[index].Cross && !Crossing)
+            {
+                if (!ClearToCross()) { wait = 0.16f; return; }
+                Crossing = true;
             }
             float clearance = remaining;
             var player = TrafficCar.PlayerVehicle;
@@ -166,6 +238,16 @@ namespace TaxiDriver
             p.y = Mathf.MoveTowards(p.y, CityLayout.OnRoad(p) ? 0f : 0.15f, dt * 1.2f);
             rb.MovePosition(p);
             phase = Mathf.Repeat(phase + step / (Stride * height), 1f);
+            // Animar solo la pose aquí sería costoso si el móvil ejecuta
+            // varios pasos físicos antes de presentar el mismo fotograma.
+            poseDirty = true;
+        }
+
+        bool poseDirty;
+        void LateUpdate()
+        {
+            if (!poseDirty) return;
+            poseDirty = false;
             Pose(speed / walkSpeed);
         }
 

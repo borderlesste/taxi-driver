@@ -52,12 +52,12 @@ namespace TaxiDriver
         }
 
         /// <summary>Activa el posprocesado en una cámara URP.</summary>
-        public static void SetupCamera(Camera cam, GraphicsQuality q)
+        public static void SetupCamera(Camera cam, GraphicsQuality q, bool covered = false)
         {
             var data = cam.GetUniversalAdditionalCameraData();
-            data.renderPostProcessing = q != GraphicsQuality.Low;
-            data.antialiasing = q == GraphicsQuality.Low ? AntialiasingMode.None : AntialiasingMode.FastApproximateAntialiasing;
-            data.renderShadows = true;
+            data.renderPostProcessing = !covered && q != GraphicsQuality.Low;
+            data.antialiasing = covered || q == GraphicsQuality.Low ? AntialiasingMode.None : AntialiasingMode.FastApproximateAntialiasing;
+            data.renderShadows = !covered;
         }
     }
 }

@@ -73,6 +73,9 @@ namespace TaxiDriver.EditorTools
                 AssetDatabase.CreateAsset(urp, assetPath);
             }
             urp.supportsHDR = true;
+            urp.useSRPBatcher = true;
+            urp.supportsCameraDepthTexture = false;
+            urp.supportsCameraOpaqueTexture = false;
             urp.msaaSampleCount = 2;
             urp.shadowDistance = 60f;
             urp.renderScale = 1f;
@@ -203,6 +206,7 @@ namespace TaxiDriver.EditorTools
                 PlayerSettings.SetApplicationIdentifier(android, "com.TaxiDriver.TaxiDriver");
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.optimizedFramePacing = true;
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;

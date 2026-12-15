@@ -53,7 +53,7 @@ namespace TaxiDriver
             QualitySettings.shadowDistance = q == GraphicsQuality.High ? 120f : q == GraphicsQuality.Medium ? 80f : 45f;
             QualitySettings.lodBias = q == GraphicsQuality.High ? 1.5f : 1f;
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = q == GraphicsQuality.Low ? 30 : 60;
+            Application.targetFrameRate = 60;
             PostFX.Apply(q);
         }
     }

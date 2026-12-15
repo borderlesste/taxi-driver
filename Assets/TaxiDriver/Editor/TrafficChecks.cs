@@ -13,6 +13,7 @@ namespace TaxiDriver.EditorTools
             CheckSpawnPose();
             CheckFreeDrive();
             CheckAvenueFlow();
+            JourneyChecks.Run();
             CheckTrafficModels();
             CheckPriority();
             CheckClearance();
@@ -157,7 +158,7 @@ namespace TaxiDriver.EditorTools
             var a = free.route[0]; var b = free.route[1];
             var player = CityLayout.LanePoint(a, b, CityLayout.HalfAlong(a, CityLayout.Dir(a, b)) + 10f);
             var placed = new List<Vector3>();
-            int ahead = 0, opposite = 0, crossing = 0, circuits = 0;
+            int ahead = 0, opposite = 0, crossing = 0;
             foreach (var car in TrafficManager.AvenueFlow())
             {
                 var pos = car.Position;
@@ -171,18 +172,8 @@ namespace TaxiDriver.EditorTools
                 if (car.from == b && car.to == a) opposite++;
                 if (car.to == b && car.from.x == b.x &&
                     TrafficRules.LightAt(TrafficRules.Phase(b, dir, 0f)) == LightState.Green) crossing++;
-                if (car.returnRow < 0) continue;
-                circuits++;
-                var start = car.from; var end = car.to;
-                for (int k = 0; k < 2 * (CityLayout.N + 1); k++)
-                {
-                    var next = TrafficCar.CircuitNext(start, end, car.returnRow);
-                    Check(CityLayout.InGrid(next) && (next - end).sqrMagnitude == 1 && next != start, "tramo continuo");
-                    start = end; end = next;
-                }
-                Check(start == car.from && end == car.to, "retorno a la avenida");
             }
-            Check(ahead >= 3 && opposite >= 2 && crossing >= 2 && circuits >= 6, "flujo inicial de avenida");
+            Check(ahead >= 3 && opposite >= 2 && crossing >= 2, "flujo inicial de avenida");
             Check(placed.Count < free.trafficCars && LessonCatalog.All.Count == 12, "tráfico de barrio y lecciones");
         }
 

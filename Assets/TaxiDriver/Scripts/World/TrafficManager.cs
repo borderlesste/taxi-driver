@@ -20,19 +20,17 @@ namespace TaxiDriver
         public static bool UseDetailedModel(bool high, LessonKind kind, int index) =>
             high && (index == (kind == LessonKind.FreeDrive ? 3 : 1) || index == 9);
 
-        // Parte del tráfico libre conserva la avenida como eje de su recorrido.
-        // Los demás coches, incluidos los del cruce, se dispersan por los barrios.
         public readonly struct Start
         {
             public readonly Vector2Int from, to;
-            public readonly int lane, returnRow;
+            public readonly int lane;
             public readonly float fraction, speed;
             public Vector3 Position => CityLayout.LanePoint(from, to, TrafficCar.SpawnAlong(from, to, fraction), lane);
 
-            public Start(Vector2Int from, Vector2Int to, int lane, float fraction, float speed, int returnRow = -1)
+            public Start(Vector2Int from, Vector2Int to, int lane, float fraction, float speed)
             {
                 this.from = from; this.to = to; this.lane = lane;
-                this.fraction = fraction; this.speed = speed; this.returnRow = returnRow;
+                this.fraction = fraction; this.speed = speed;
             }
         }
 
@@ -40,21 +38,20 @@ namespace TaxiDriver
         {
             var route = LessonCatalog.FreeDrive.route;
             var a = route[0]; var b = route[1]; var c = route[2];
-            int north = CityLayout.AvenueRow + 1, south = CityLayout.AvenueRow - 1;
             // Hacia el primer semáforo rojo, con espacio para ponerse en marcha.
-            yield return new Start(a, b, 1, 0.475f, 6f, south);
-            yield return new Start(a, b, 0, 0.73f, 7f, north);
-            yield return new Start(a, b, 1, 0.96f, 4.5f, south);
+            yield return new Start(a, b, 1, 0.475f, 6f);
+            yield return new Start(a, b, 0, 0.73f, 7f);
+            yield return new Start(a, b, 1, 0.96f, 4.5f);
             // Sentido contrario y dos accesos que tienen verde al inicio.
-            yield return new Start(b, a, 0, 0.75f, 8f, south);
-            yield return new Start(b, a, 1, 0.33f, 10f, north);
+            yield return new Start(b, a, 0, 0.75f, 8f);
+            yield return new Start(b, a, 1, 0.33f, 10f);
             yield return new Start(b + Vector2Int.down, b, 0, 0.85f, 8f);
             yield return new Start(b + Vector2Int.up, b, 0, 0.56f, 9f);
             yield return new Start(b + Vector2Int.down, b, 0, 0.25f, 7f);
-            yield return new Start(c, b, 0, 0.92f, 5f, south);
-            yield return new Start(c, b, 1, 0.56f, 8f, north);
-            yield return new Start(a + Vector2Int.left, a, 0, 0.83f, 6f, north);
-            yield return new Start(b, c, 0, 0.48f, 8f, north);
+            yield return new Start(c, b, 0, 0.92f, 5f);
+            yield return new Start(c, b, 1, 0.56f, 8f);
+            yield return new Start(a + Vector2Int.left, a, 0, 0.83f, 6f);
+            yield return new Start(b, c, 0, 0.48f, 8f);
         }
 
         public static void Clear()
@@ -81,7 +78,7 @@ namespace TaxiDriver
                     if (placed >= lesson.trafficCars) break;
                     if (Vector3.Distance(start.Position, playerSpawn) < 12f) continue;
                     TrafficCar.Spawn(root, start.from, start.to, start.fraction, Paints[placed % Paints.Length],
-                        UseDetailedModel(detailedCars, lesson.kind, placed), start.lane, start.speed, start.returnRow);
+                        UseDetailedModel(detailedCars, lesson.kind, placed), start.lane, start.speed);
                     placed++;
                 }
             }
@@ -110,6 +107,11 @@ namespace TaxiDriver
                 int seed = 1;
                 foreach (var (node, direction) in Crosswalks(lesson.route))
                     Pedestrian.Spawn(root, node, direction, seed++);
+                if (lesson.kind == LessonKind.FreeDrive)
+                {
+                    // Vecinos saliendo de su propia casa, además de los ya en ruta.
+                    for (int k = 0; k < 5; k++) Pedestrian.FromHome(root, seed++, CityTrips.Front(1, k, false));
+                }
             }
         }
 

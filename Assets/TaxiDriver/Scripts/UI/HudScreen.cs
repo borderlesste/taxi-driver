@@ -18,6 +18,9 @@ namespace TaxiDriver
         string lastInstr, lastLimit;
         int lastScore = -1;
         Texture2D mapTexture;
+        TripTracker tracker;
+        int lastKmh = -1, lastMode = -1, lastGear = int.MinValue;
+        readonly Label[] modeLabels = new Label[4];
 
         public override VisualElement Build()
         {
@@ -82,7 +85,8 @@ namespace TaxiDriver
             map.Kids(mapImg);
             map.Add(mapArrow);
             limitSign = Image(ProceduralTextures.Sign("limit30"), 46, 46);
-            tr.Kids(map, limitSign);
+            if (free) tracker = new TripTracker(root, map, tr, limitSign, veh.transform);
+            else tr.Kids(map, limitSign);
             root.Add(tr);
 
             // --- abajo izquierda: volante o calibrar inclinación
@@ -143,7 +147,8 @@ namespace TaxiDriver
                 {
                     var m = modes[i];
                     var chip = new VisualElement().Size(40, 30).Radius(8).Center();
-                    chip.Kids(Text(m.ToString(), 15, Theme.TextDim, Weight.Bold));
+                    modeLabels[i] = Text(m.ToString(), 15, Theme.TextDim, Weight.Bold);
+                    chip.Kids(modeLabels[i]);
                     chip.OnClick(() => { veh.SetAutoMode(m); if (veh.Mode != m) ui.Toast(L("hud.stop_to_shift"), Theme.Warn, "warning"); });
                     autoChips[i] = chip;
                     sel.Kids(chip);
@@ -293,36 +298,42 @@ namespace TaxiDriver
             }
             else if (run.Score != lastScore) { lastScore = run.Score; pointsLbl.text = L("hud.points", run.Score); pointsLbl.style.color = run.Score >= LessonCatalog.PassScore ? Theme.Accent : Theme.Bad; }
             int kmh = Mathf.RoundToInt(veh.SpeedKmh);
-            speedLbl.text = kmh.ToString();
+            if (lastKmh != kmh) { speedLbl.text = kmh.ToString(); lastKmh = kmh; }
             speedLbl.style.color = kmh > run.SpeedLimit + 4 ? Theme.Bad : Theme.Text;
-            gearLbl.text = GearText();
+            if (lastMode != (int)veh.Mode || lastGear != veh.Gear)
+            {
+                lastGear = veh.Gear;
+                gearLbl.text = GearText();
+            }
             rpmFill.style.width = Length.Percent(Mathf.Clamp01(veh.Rpm / veh.spec.redlineRpm) * 100f);
             rpmFill.Bg(veh.Rpm > veh.spec.redlineRpm * 0.9f ? Theme.Bad : veh.Rpm < veh.spec.idleRpm * 0.8f && veh.EngineOn ? Theme.Warn : Theme.Good);
             keyBtn.Show(!veh.EngineOn);
             bool blink = veh.IndicatorBlinkOn;
             Tint(leftInd, (veh.Indicator < 0 || veh.Hazard) ? (blink ? Theme.Good : Theme.Hex("#1F6B52")) : Theme.TextDim);
             Tint(rightInd, (veh.Indicator > 0 || veh.Hazard) ? (blink ? Theme.Good : Theme.Hex("#1F6B52")) : Theme.TextDim);
-            if (autoChips != null)
+            if (autoChips != null && lastMode != (int)veh.Mode)
             {
                 for (int i = 0; i < 4; i++)
                 {
                     bool on = (int)veh.Mode == i;
                     autoChips[i].Bg(on ? Theme.Accent : Color.clear);
-                    autoChips[i].Q<Label>().style.color = on ? Theme.AccentDark : Theme.TextDim;
+                    modeLabels[i].style.color = on ? Theme.AccentDark : Theme.TextDim;
                 }
             }
             // instrucción
-            string instr = !veh.EngineOn ? L("hud.engine_off") : L(run.InstructionKey, run.InstructionArg);
+            lastMode = (int)veh.Mode;
+            tracker?.Update();
+            string instr = tracker?.Title ?? (!veh.EngineOn ? L("hud.engine_off") : tracker != null ? L("home.free") : L(run.InstructionKey, run.InstructionArg));
             if (instr != lastInstr)
             {
                 lastInstr = instr;
                 instrLbl.text = instr;
-                string icon = !veh.EngineOn ? "key" : run.InstructionKey == "instr.left" || run.InstructionKey == "instr.lane_left" ? "arrow_left"
+                string icon = tracker?.Title != null ? "arrow_up" : !veh.EngineOn ? "key" : run.InstructionKey == "instr.left" || run.InstructionKey == "instr.lane_left" ? "arrow_left"
                     : run.InstructionKey == "instr.right" || run.InstructionKey == "instr.lane_right" ? "arrow_right"
                     : run.InstructionKey == "instr.round_exit" ? "replay" : run.InstructionKey == "instr.finish" || run.InstructionKey == "instr.stop_box" ? "trophy" : "arrow_up";
                 instrIcon.style.backgroundImage = new StyleBackground(Icons.Get(icon));
             }
-            distLbl.text = run.DistanceToNext > 1f ? L("hud.dist", Mathf.RoundToInt(run.DistanceToNext)) : "";
+            distLbl.text = tracker?.Title != null ? tracker.Status : run.DistanceToNext > 1f ? L("hud.dist", Mathf.RoundToInt(run.DistanceToNext)) : "";
             // límite
             string lim = "limit" + run.SpeedLimit;
             if (lim != lastLimit) { lastLimit = lim; limitSign.style.backgroundImage = new StyleBackground(ProceduralTextures.Sign(lim)); }

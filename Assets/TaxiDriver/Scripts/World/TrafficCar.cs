@@ -15,14 +15,20 @@ namespace TaxiDriver
         public float blinkPhase;
         public bool headlights;
         public bool Braking { get; private set; }
-        public int IndicatorDir => laneChange != 0 && dist < laneChangeEnd ? laneChange
+        public int IndicatorDir => parked ? (stay <= 1.6f ? -1 : 0) : arriving ? 1 : laneChange != 0 && dist < laneChangeEnd ? laneChange
             : stopAt - dist <= Mathf.Max(20f, 3f * Speed) ? turnDir : 0;
         public float Speed { get; private set; }
         public Vector2Int TargetNode => to;
-        public bool parked;               // auto averiado (lección de cambio de carril)
+        public bool parked { get; private set; }
+        public Address Destination { get; private set; }
+        public int Visits { get; private set; }
+        Address origin;
+        int driver;
+        bool arriving;
+        float stay;
 
         Vector2Int from, to, next;
-        int lane, turnDir, laneChange, returnRow, incomingLane, entryIndex;
+        int lane, turnDir, laneChange, incomingLane, entryIndex;
         const float MergeStart = 8f;
         float laneChangeEnd, mergeOffset;
         public const float HalfLength = 2.2f;
@@ -35,8 +41,26 @@ namespace TaxiDriver
         float wheelSpin, steer, displayedSteer, wheelRadius = 0.33f;
         float cruise;
         Rigidbody rb;
+        // Una lectura nativa por coche y paso físico, también cuando Unity
+        // recupera varios pasos dentro del mismo fotograma.
+        float sampled = float.NegativeInfinity;
+        Vector3 cachedPosition, cachedHeading;
+        internal Vector3 Position
+        {
+            get
+            {
+                if (sampled != Time.fixedTime)
+                {
+                    cachedPosition = rb.position;
+                    cachedHeading = transform.forward;
+                    sampled = Time.fixedTime;
+                }
+                return cachedPosition;
+            }
+        }
+        internal Vector3 Heading { get { _ = Position; return cachedHeading; } }
         public static TrafficCar Spawn(Transform parent, Vector2Int a, Vector2Int b, float t, Color paint, bool detailed,
-            int initialLane = -1, float initialSpeed = 0f, int returnRow = -1)
+            int initialLane = -1, float initialSpeed = 0f)
         {
             var go = new GameObject("Tráfico");
             go.transform.SetParent(parent, false);
@@ -45,14 +69,16 @@ namespace TaxiDriver
             lights.traffic = car;
             if (detailed) car.BuildDetailed(paint, lights);
             if (car.wheels == null) CityVehicles.Build(go.transform, paint, lights, out car.wheels);
+            StreetActor.Register(go, true);
             var col = go.AddComponent<BoxCollider>();
             col.center = new Vector3(0, 0.85f, 0); col.size = new Vector3(1.8f, 1.3f, 4.3f);
             car.blinkPhase = Random.value;
             car.cruise = Random.Range(0.82f, 0.98f);
             var lanes = CityLayout.LanesBetween(a, b);
             car.lane = initialLane < 0 ? Random.Range(0, lanes.Length) : initialLane;
-            car.returnRow = returnRow;
+            car.driver = All.Count - 1;
             car.from = a; car.to = b;
+            car.PickDestination();
             car.PlanLeg(true, t, initialLane >= 0);
             car.Speed = Mathf.Min(initialSpeed, TrafficRules.ApproachSpeed(car.stopAt, 0f));
             // Crear el cuerpo en su punto de salida, sin interpolar desde el origen.
@@ -96,38 +122,71 @@ namespace TaxiDriver
             return Mathf.Lerp(CityLayout.HalfAlong(a, dir) + 6f, StopAlong(b, dir) - 6f, t);
         }
 
-        Vector2Int ChooseNext(Vector2Int a, Vector2Int b)
+        void PickDestination()
         {
-            if (returnRow >= 0) return CircuitNext(a, b, returnRow);
-            var d = b - a;
-            var straight = b + d;
-            var left = b + new Vector2Int(-d.y, d.x);
-            var right = b + new Vector2Int(d.y, -d.x);
-            int forwardWeight = CityLayout.InGrid(straight) ? 2 : 0;
-            int leftWeight = CityLayout.InGrid(left) ? 1 : 0;
-            int total = forwardWeight + leftWeight + (CityLayout.InGrid(right) ? 1 : 0);
-            if (total == 0) return a;
-            int choice = Random.Range(0, total);
-            if (choice < forwardWeight) return straight;
-            return choice < forwardWeight + leftWeight ? left : right;
+            // La reserva dura hasta la salida. Cada conductor mantiene el mismo
+            // destino al ceder, pedir paso, desviarse y volver a calcular su ruta.
+            var previous = origin;
+            origin = Destination;
+            var preferred = CityTrips.Choose(driver, Visits, origin, previous);
+            int best = int.MaxValue;
+            foreach (var p in CityTrips.Places)
+            {
+                if (p == origin || p == previous || (p.from == from && p.to == to)) continue;
+                if (PlayerVehicle != null)
+                {
+                    var rel = PlayerVehicle.position - CityLayout.NodePos(p.from);
+                    var dir = CityLayout.Dir(p.from, p.to);
+                    float along = Vector3.Dot(rel, dir);
+                    if (along > 0 && along < p.along + 6f &&
+                        Mathf.Abs(Vector3.Dot(rel, CityLayout.Right(dir)) - CityLayout.LanesBetween(p.from, p.to)[^1]) < 3.7f)
+                        continue;
+                }
+                bool occupied = false;
+                foreach (var other in All)
+                    if (other != this && other.Destination == p) { occupied = true; break; }
+                if (occupied) continue;
+                int score = (p.id - preferred.id + CityTrips.Places.Count) % CityTrips.Places.Count;
+                if (Visits == 0) score += 3 * CityTrips.Legs(from, to, p);
+                if (score < best) { best = score; Destination = p; }
+            }
         }
 
-        // Regresar por una calle paralela sin teletransportar los coches fuera de cámara.
-        public static Vector2Int CircuitNext(Vector2Int a, Vector2Int b, int row)
+        // La llegada termina antes del siguiente cruce. Reservamos unos metros
+        // paralelos al bordillo para alinear ambas ruedas antes de detenernos.
+        void PullOver(Vector3 exit)
         {
-            var d = b - a;
-            if (d.y != 0) return b + (b.x == 0 ? Vector2Int.right : Vector2Int.left);
-            if (CityLayout.InGrid(b + d)) return b + d;
-            return new Vector2Int(b.x, b.y == CityLayout.AvenueRow ? row : CityLayout.AvenueRow);
+            var dir = CityLayout.Dir(from, to);
+            var end = Destination.bay;
+            var offset = end - exit;
+            float length = Vector3.Dot(offset, dir);
+            var side = offset - dir * length;
+            path.Add(exit);
+            for (int i = 1; i <= 16; i++)
+            {
+                float t = i / 16f;
+                float lateral = t * t * (3f - 2f * t);
+                path.Add(exit + dir * (5f + (length - 7f) * t) + side * lateral);
+            }
+            path.Add(end);
+            MeasurePath();
+            stopAt = totalLen;
+            dist = 0;
+            committed = false;
+            turnDir = laneChange = 0;
         }
 
         /// <summary>Calcula el tramo from→to y el cruce en 'to' hacia 'next'.</summary>
-        void PlanLeg(bool initial, float startT, bool straight = false)
+        void PlanLeg(bool initial, float startT, bool straight = false, bool departing = false)
         {
             Vector3 exit = initial ? Vector3.zero : path[path.Count - 1];
             path.Clear();
+            arriving = !initial && from == Destination.from && to == Destination.to;
+            if (arriving) { PullOver(exit); return; }
             var through = to + (to - from);
-            next = straight && CityLayout.InGrid(through) ? through : ChooseNext(from, to);
+            next = straight && CityLayout.InGrid(through) ? through : CityTrips.Next(from, to, Destination);
+            if (departing && !CityLayout.InGrid(through) && CityLayout.LanesBetween(from, to).Length > 1)
+                next = to + new Vector2Int(to.y - from.y, from.x - to.x);
             var d1 = CityLayout.Dir(from, to);
             var lanes1 = CityLayout.LanesBetween(from, to);
             if (!initial && lanes1.Length > 1 && next != through)
@@ -138,7 +197,6 @@ namespace TaxiDriver
                     // Si no hay hueco, seguir recto o tomar la salida del carril actual.
                     var right = new Vector2Int((int)d1.z, -(int)d1.x);
                     next = CityLayout.InGrid(through) ? through : lane == 0 ? to - right : to + right;
-                    returnRow = -1;
                 }
             }
             var d2 = CityLayout.Dir(to, next);
@@ -170,6 +228,13 @@ namespace TaxiDriver
             {
                 path.Add(exit);
                 var laneStart = origin + d1 * startAlong;
+                float mergeStart = MergeStart, mergeLength = 16f;
+                if (departing)
+                {
+                    laneStart = origin + d1 * this.origin.along;
+                    mergeStart = 0f;
+                    mergeLength = Mathf.Min(14f, stopAlong - this.origin.along - 1f);
+                }
                 // Completar el cruce en el carril original. Cambiar al siguiente
                 // de forma progresiva en la recta, sin cortar la esquina.
                 var side = CityLayout.Right(d1);
@@ -178,12 +243,12 @@ namespace TaxiDriver
                 {
                     laneChange = offset > 0f ? 1 : -1;
                     mergeOffset = lanes1[lane];
-                    path.Add(laneStart + d1 * MergeStart - side * offset);
+                    if (!departing) path.Add(laneStart + d1 * mergeStart - side * offset);
                     for (int k = 1; k <= 8; k++)
                     {
                         float t = k / 8f;
                         float blend = t * t * (3f - 2f * t);
-                        path.Add(laneStart + d1 * (MergeStart + 16f * t) - side * (offset * (1f - blend)));
+                        path.Add(laneStart + d1 * (mergeStart + mergeLength * t) - side * (offset * (1f - blend)));
                     }
                     mergeIndex = path.Count - 1;
                 }
@@ -263,7 +328,7 @@ namespace TaxiDriver
                 next = candidate;
                 turnDir = k == 0 ? 0 : k == 1 ? 1 : -1;
                 lane = exitLane;
-                returnRow = -1;
+
                 path.RemoveRange(entryIndex + 1, path.Count - entryIndex - 1);
                 AppendCurve(incoming, outgoing, lanes[incomingLane], exits[exitLane]);
                 MeasurePath();
@@ -292,14 +357,23 @@ namespace TaxiDriver
 
         void FixedUpdate()
         {
-            if (parked || path.Count < 2) { Speed = 0; Braking = !parked; TrafficRules.Release(to, this); return; }
             float dt = Time.fixedDeltaTime;
+            if (parked)
+            {
+                stay -= dt;
+                if (stay > 0 || !CanMerge(rb.position, CityLayout.Dir(from, to), CityLayout.LanesBetween(from, to)[^1])) return;
+                PickDestination();
+                parked = false;
+                lane = CityLayout.LanesBetween(from, to).Length - 1;
+                PlanLeg(false, 0f, true, true);
+            }
+            if (path.Count < 2) return;
             float limit = CityLayout.SpeedLimitAt(transform.position) / 3.6f * cruise;
             float target = limit;
 
             var ctl = CityLayout.Control(to);
             float toStop = stopAt - dist;
-            if (turnDir != 0 || ctl == NodeControl.Roundabout)
+            if (!arriving && (turnDir != 0 || ctl == NodeControl.Roundabout))
             {
                 float corner = ctl == NodeControl.Roundabout ? 4.6f : turnDir > 0 ? 3.8f : 5.6f;
                 target = Mathf.Min(target, TrafficRules.ApproachSpeed(toStop + 3f, corner));
@@ -308,14 +382,28 @@ namespace TaxiDriver
             // detención en la línea si hace falta
             bool mustStop = false;
             float available = float.PositiveInfinity;
-            if (!committed)
+            if (arriving)
+            {
+                available = totalLen - dist;
+                target = Mathf.Min(5.5f, TrafficRules.ApproachSpeed(available, 0f));
+                if (available < 6f) target = Mathf.Min(target, 2.6f);
+            }
+            else if (!committed)
             {
                 var d1 = CityLayout.Dir(from, to);
                 var d2 = CityLayout.Dir(to, next);
                 signalDelay = Mathf.Max(0f, signalDelay - dt);
                 bool blocked = toStop < 35f && BlockedExit(d2, path[path.Count - 1]);
+                if (!blocked && toStop < 15f && Destination.from == to && Destination.to == next &&
+                    lane == 0 && CityLayout.LanesBetween(to, next).Length > 1)
+                {
+                    // No entrar en la avenida por el interior si no hay espacio
+                    // para desplazarse al exterior camino del estacionamiento.
+                    var outside = CityLayout.LanePoint(to, next, CityLayout.HalfAlong(to, d2));
+                    blocked = BlockedExit(d2, outside) || !OuterLaneClear(d2, outside);
+                }
                 blockedFor = blocked && Speed < 0.3f && toStop < 0.3f ? blockedFor + dt : 0f;
-                if (blockedFor >= 5f && ctl != NodeControl.Roundabout)
+                if (blockedFor >= 5f && ctl != NodeControl.Roundabout && !(Destination.from == to && Destination.to == next))
                 {
                     blockedFor = 0f;
                     if (TryDetour(d1)) signalDelay = 1.5f;
@@ -377,6 +465,17 @@ namespace TaxiDriver
             Braking = Speed < prev - 0.01f || (Speed < 0.1f && target < 0.1f);
 
             dist += Speed * dt;
+            if (arriving && dist >= totalLen - 0.001f)
+            {
+                parked = true;
+                stay = Destination.Stay + driver % 7;
+                Visits++;
+                Speed = steer = 0;
+                Braking = false;
+                rb.MovePosition(Destination.bay);
+                rb.MoveRotation(Quaternion.LookRotation(CityLayout.Dir(from, to)));
+                return;
+            }
             if (dist >= totalLen)
             {
                 TrafficRules.Release(to, this);
@@ -417,8 +516,20 @@ namespace TaxiDriver
             }
             if (PlayerVehicle != null && !Clear(PlayerVehicle.position, PlayerVelocity)) return false;
             foreach (var car in All)
-                if (car != this && !Clear(car.rb.position, car.transform.forward * car.Speed)) return false;
+                if (car != this && !Clear(car.Position, car.Heading * car.Speed)) return false;
             return true;
+        }
+
+        bool OuterLaneClear(Vector3 dir, Vector3 exit)
+        {
+            bool Clear(Vector3 pos)
+            {
+                var delta = pos - exit;
+                return Mathf.Abs(Vector3.Dot(delta, CityLayout.Right(dir))) > 2f ||
+                    Vector3.Dot(delta, dir) > 33f || Vector3.Dot(delta, dir) < -8f;
+            }
+            foreach (var c in All) if (c != this && !Clear(c.rb.position)) return false;
+            return PlayerVehicle == null || Clear(PlayerVehicle.position);
         }
 
         bool BlockedExit(Vector3 outgoing, Vector3 exit)
@@ -433,8 +544,8 @@ namespace TaxiDriver
             foreach (var car in All)
             {
                 if (car == this) continue;
-                var pos = car.rb.position;
-                if ((pos - exit).sqrMagnitude < 14f * 14f && Blocked(pos, car.transform.forward * car.Speed)) return true;
+                var pos = car.Position;
+                if ((pos - exit).sqrMagnitude < 14f * 14f && Blocked(pos, car.Heading * car.Speed)) return true;
             }
             foreach (var obstacle in StaticObstacles)
                 if (obstacle != null && Blocked(obstacle.position, Vector3.zero)) return true;
@@ -530,9 +641,12 @@ namespace TaxiDriver
             foreach (var car in All)
             {
                 if (car == this) continue;
-                var rel = car.rb.position - pos;
+                var rel = car.Position - pos;
                 if (rel.sqrMagnitude > 46f * 46f) continue;
-                var heading = car.transform.forward;
+                var heading = car.Heading;
+                // La plaza deja 24 cm entre carrocerías en calles de un carril.
+                if (car.parked && Vector3.Dot(heading, fwd) > 0.999f &&
+                    Mathf.Abs(Vector3.Dot(rel, CityLayout.Right(fwd))) > 1.98f) continue;
                 Follow(rel, heading, heading * car.Speed);
             }
             if (PlayerVehicle != null) Follow(PlayerVehicle.position - pos, PlayerVehicle.forward, PlayerVelocity);
